@@ -1,0 +1,154 @@
+body {
+  margin: 0;
+}
+a {
+  color: #1e4b7a;
+}
+a:hover {
+  color: #12314f;
+}
+.bs * {
+  box-sizing: border-box;
+}
+.bs button,
+.bs input,
+.bs select,
+.bs textarea {
+  font: inherit;
+  color: inherit;
+}
+.bs button {
+  cursor: pointer;
+}
+.bs button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.bs :focus-visible {
+  outline: 2px solid #c46a00;
+  outline-offset: 2px;
+}
+.bs .f:disabled {
+  background: #ecf0f2;
+  color: #44515b;
+  cursor: not-allowed;
+}
+.bs .f {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #a9b4bc;
+  border-radius: 6px;
+  background: #fff;
+  width: 100%;
+  min-width: 0;
+}
+.bs textarea.f {
+  height: 72px;
+  padding: 8px 12px;
+  resize: vertical;
+}
+.bs .b {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 6px;
+  border: 1px solid #a9b4bc;
+  background: #fff;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.bs .b:hover {
+  background: #eef2f4;
+}
+.bs .p {
+  background: #1e4b7a;
+  border-color: #1e4b7a;
+  color: #fff;
+}
+.bs .p:hover {
+  background: #163a60;
+}
+.bs .d {
+  color: #a3231b;
+  border-color: #d9a19d;
+}
+.bs .l {
+  border: 0;
+  background: none;
+  padding: 8px 0;
+  color: #1e4b7a;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.bs .t {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: clip;
+  background: #fff;
+  border: 1px solid #d5dce0;
+  border-radius: 8px;
+}
+.bs .t th,
+.bs .t td {
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 1px solid #e3e8eb;
+  vertical-align: middle;
+  font-weight: 400;
+}
+.bs .t thead th {
+  font-size: 13px;
+  font-weight: 500;
+  color: #4a5863;
+  background: #f4f6f7;
+  white-space: nowrap;
+}
+.bs .t tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.bs .t tfoot > tr > * {
+  border-top: 1px solid #a9b4bc;
+  border-bottom: 0;
+  font-weight: 600;
+}
+.bs .t .n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bs .m {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12.5px;
+  color: #4a5863;
+}
+.bs .c {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.bs .blue {
+  background: #e2ecf6;
+  color: #1e4b7a;
+}
+.bs .amber {
+  background: #fceacb;
+  color: #744300;
+}
+.bs .green {
+  background: #ddefe7;
+  color: #17563f;
+}
+.bs .grey {
+  background: #e7ebed;
+  color: #44515b;
+}
+.bs .red {
+  background: #fadfdc;
+  color: #8e1c15;
+}
