@@ -1,0 +1,276 @@
+# Budget Service: knowledge สำหรับ Claude Code
+
+สรุป ณ 2026-12-25 จาก grooming doc (2026-12-22) และการ groom ต่อผ่าน prototype
+ถ้า doc เดิมขัดกับไฟล์นี้ ให้ยึดไฟล์นี้ (ดูหัวข้อ 9)
+
+ระดับความแน่ใจที่ใช้ในไฟล์นี้:
+
+- **[ยืนยัน]** เจ้าของงานตัดสินใจแล้ว ห้ามเปลี่ยนเองโดยไม่ถาม
+- **[สมมติ]** ใส่ไว้ใน prototype เพื่อให้ทำงานได้ ยังไม่มีใครยืนยันตรงๆ ถามก่อนทำเป็น production
+- **[เปิด]** ยังไม่มีคำตอบ ห้ามเดา
+
+## 1. สถานะปัจจุบัน
+
+- Repo นี้เป็น **POC ฝั่ง frontend อย่างเดียว** ใช้ข้อมูลตัวอย่าง ไม่มี backend, database, sign-in หรือ API และข้อมูล reset เมื่อ refresh
+- Production: https://budget-service-poc.vercel.app
+- GitHub: `mickeygp/budget-service-poc` (**public**) branch `main` เชื่อมกับ Vercel project `budget-service-poc` ใน team `mickeygps-projects` แผน Hobby
+- Push เข้า `main` = deploy production ดังนั้นห้าม push โดยไม่ได้รับอนุญาต
+- ห้ามใส่ข้อมูลงบจริง, secret หรือชื่อลูกค้าใน repo นี้
+- "View as" เป็นแค่การจำลอง role ไม่ใช่ access control
+- ต้นแบบเดิมเป็น design canvas ที่แยกจาก repo แก้ที่นี่แล้ว canvas ไม่เปลี่ยนตาม
+- Stack ของ backend ยังไม่ได้เลือก **[เปิด]**
+
+## 2. กติกาการทำงาน
+
+- ตอบผู้ใช้เป็น**ภาษาไทย** เก็บ technical term, code และชื่อเฉพาะเป็นภาษาอังกฤษ คำทับศัพท์ให้เขียนคำอังกฤษ (server, deploy, update)
+- **ข้อความใน UI เป็นภาษาอังกฤษทั้งหมด [ยืนยัน]**
+- เน้น functionality ก่อนความสวยงาม
+- จำนวนเงินที่**ลดเป็นสีแดง** (`#A3231B`) ที่**เพิ่มเป็นสีเขียว** (`#117A45`) พร้อมเครื่องหมาย +/− เสมอ **[ยืนยัน]**
+
+## 3. ระบบนี้คืออะไร
+
+Budget Service คือ **budget control** (commitment / encumbrance accounting) ไม่ใช่ FP&A และไม่ใช่ระบบลงบัญชี ทุกการใช้จ่ายต้องผ่าน service นี้ **[ยืนยัน]**
+
+```text
+Consumer systems ──► Budget Service ──► Adapter ──► D365BC / Peak
+ (reserve)            (gate + approval)  (event)     (book of record)
+                          ▲                              │
+                          └────────── actual ◄───────────┘
+```
+
+- D365BC และ Peak เป็น **G/L account source** ระบบต้องรองรับหลาย source
+- ข้อมูล G/L account, company, department และคน ดึงจากระบบอื่นผ่าน adapter ไม่ให้พิมพ์เอง
+- Journal, accrual, reversal และ invoice เป็นงานของ Accounting ใน ERP อยู่นอก scope
+- Reservation มาจาก consumer system ผ่าน API เท่านั้น หน้า "Try a budget" เป็นหน้าทดสอบ ไม่ใช่ feature จริง
+
+### คำศัพท์
+
+| คำ | ความหมาย |
+|---|---|
+| Amount | ยอดงบของปีนั้น |
+| Reserve | กันเงินไว้ก่อนใช้จริง |
+| Settle | ปิดรายการจองด้วยยอดจริง: `CONSUME` ตามจริง และ `RELEASE` ส่วนที่เหลือ เช่น จอง 200,000 ใช้จริง 195,000 คืน 5,000 |
+| Release | คืนเงินที่จองกลับเข้างบ เพราะยกเลิกหรือใช้ไม่หมด |
+| Transfer | ย้ายเงินระหว่าง budget |
+| **Owner** | **คน แผนก หรือ company ที่ "ใช้" งบได้** ไม่ใช่คนที่สร้างหรือดูแลงบ |
+
+## 4. Domain model
+
+```text
+Budget              id (uid), name, companyId, glAccountId, owners[], attributes{}, lastYear?
+YearlyAmount        budgetId + year (ยอดคำนวณจาก ledger)
+LedgerEntry         append-only: ALLOCATE | ADJUST | TRANSFER_IN | TRANSFER_OUT
+                                 | RESERVE | RELEASE | CONSUME
+Reservation         budgetId, year, amount, held, over, status, sourceSystem, sourceRef, requester
+Transfer            from, to, year, amount, reason, status, decision
+Plan                company, department, year, lines[], versions[], status
+Adjustment          company, department, year, reason, lines[], versions[], status
+FiscalYear          year, status OPEN | CLOSING | CLOSED
+AttributeDefinition key, type list | text, options[], isDefault
+GLAccount           companyId, source, code, name
+```
+
+```text
+Amount    = ALLOCATE + ADJUST + TRANSFER_IN − TRANSFER_OUT
+Reserved  = RESERVE − RELEASE − CONSUME
+Available = Amount − Reserved − Consumed
+```
+
+ส่วนที่เกินงบและรอ approve แสดงแยก ยังไม่หักจาก Available
+
+### Budget
+
+- ระบบสร้าง **Budget ID (uid)** เอง ผู้ใช้แก้ไม่ได้ และ consumer ใช้ ID นี้อ้างอิง **[ยืนยัน]**
+- **ไม่มี Budget code แล้ว [ยืนยัน]** ห้ามเพิ่มกลับ (คนละอย่างกับ G/L account code ที่ยังใช้อยู่)
+- ชื่อห้ามซ้ำใน company เดียวกัน ข้าม company ซ้ำได้ **[ยืนยัน]** (POC เทียบโดยไม่สนตัวพิมพ์เล็กใหญ่)
+- Budget เป็นตัวตนถาวร ใช้ ID เดิมทุกปี สิ่งที่เปลี่ยนตามปีคือยอด ไม่มี carry-forward **[ยืนยัน]**
+- 1 budget ผูกกับ G/L account เดียว แต่หลาย budget ใช้ G/L account เดียวกันได้ (N:1) **[ยืนยัน]**
+- เมื่อถูกใช้แล้ว ชื่อ, company และ G/L account จะ lock ส่วน owners, attributes, ยอดรายปี และ transfer ยังเปลี่ยนได้ "ใช้แล้ว" ใน POC หมายถึงมี reservation อย่างน้อย 1 รายการ
+
+### Company
+
+- เป็น **main data และ required** ไม่ใช่ attribute 1 budget มี 1 company **[ยืนยัน]**
+- G/L account ขึ้นกับ company: identity คือ `(company, source, code)` เลขเดียวกันใน 2 company อาจเป็นคนละบัญชี
+- 1 company ใช้ได้ทั้ง D365BC และ Peak **[ยืนยัน]**
+- แต่ละ company มี department ของตัวเอง: identity คือ `(company, department)` **[ยืนยัน]**
+- ทุก company ใช้ THB และเริ่มปีงบเดือนเดียวกัน **[ยืนยัน]**
+- ไม่มีค่าใช้จ่ายที่หลาย company หารกัน **[ยืนยัน]**
+- Company ของ budget กับ owner แบบ company เป็นคนละเรื่อง งบของ A ให้คนของ B ใช้ได้
+
+### Owners และ attributes
+
+- Owner เป็น person, department หรือ company และมีได้หลายราย ส่วน level จะเพิ่มทีหลัง **[ยืนยัน]**
+- คนที่ไม่ใช่ owner ต้อง**มองไม่เห็น** budget นั้นตอนขอใช้งบ **[ยืนยัน]**
+- Default attributes: `department`, `category`, `costType`, `project` เพิ่มเองได้ในเมนู **Attributes** ที่แยกออกมา ไม่ใช่ในฟอร์ม budget **[ยืนยัน]**
+- Attributes ไม่ required ใส่ทีหลังได้ แม้งบถูกใช้แล้ว **[ยืนยัน]**
+- Accounting ดูแลตัวเลือกของ `category` เอง ส่วน `department` มาจากระบบอื่น
+- ลบ option หรือ attribute ที่ถูกใช้อยู่ไม่ได้ **[สมมติ]**
+
+## 5. Roles
+
+| Role | เห็นข้อมูล | ทำได้ |
+|---|---|---|
+| Accounting | ทุก company | สร้าง/แก้ budget, เปลี่ยนยอด, transfer, approve Plan/Adjust, ปิดปี, จัดการ Attributes |
+| Manager | แผนกที่ดูแล | สร้าง Plan และ Adjust, ดู list และ history |
+| Budget Owner | งบที่ตัวเองใช้ได้ | ดู list และ history, ใช้งบผ่านระบบต้นทาง |
+| Approver | ทุก company | approve การใช้เกินงบและ transfer |
+| Viewer / Auditor | ทุก company | อ่านอย่างเดียว |
+
+- **เฉพาะ Accounting ที่สร้าง budget ได้ [ยืนยัน]** Manager ทำได้แค่ส่งคำขอ
+- Manager 1 คนดูแลได้หลาย company **[ยืนยัน]** ให้เก็บ scope เป็นรายการ `(company, department)`
+- Marketing Manager กับ IT Manager ใน POC มีไว้สลับดู ของจริงใช้ role `Manager` ตัวเดียวกับ scope
+- Approval ผูกกับ role ไม่ผูกกับคน **[ยืนยัน]** คนขอกับคน approve ต้องแยกกัน
+
+## 6. Flows
+
+### Reserve และใช้เกินงบ
+
+1. ยอดพอ: จองเต็มจำนวน สถานะ `HELD`
+2. ยอดไม่พอ: จองเท่าที่มีทันที ส่วนเกินส่งให้ Approver สถานะ `PENDING_APPROVAL` **[ยืนยัน]**
+3. Approver เลือก approve ให้เกิน, ขอให้ transfer มาก่อน หรือ reject (ต้องมีเหตุผล และคืนส่วนที่จองไว้)
+4. Actual กลับมา: `CONSUME` และ `RELEASE` ส่วนที่เหลือ สถานะ `SETTLED`
+
+ตัดงบตาม **budget year ของ reservation** ไม่ดู posting date **[ยืนยัน]**
+คำขอซ้ำจาก `sourceSystem + sourceRef` เดิมต้องไม่จองซ้ำ
+
+### สร้างและเปลี่ยนยอด
+
+- Create budget ใส่ปีและยอดได้ทันที ไม่มีหน้า Allocation แยกแล้ว **[ยืนยัน]**
+- Accounting เปลี่ยนยอดของ budget เดียวได้จากหน้า detail โดยไม่ผ่าน Approver **[สมมติ]**
+- ยอดใหม่ต้องไม่ทำให้ Available ติดลบ
+
+### Plan budget (ขอหลายงบสำหรับปีหน้า)
+
+- Manager สร้างคำขอหลาย budget ในใบเดียว → Accounting approve → ระบบสร้าง budget จริงและตั้งยอด **[ยืนยัน]**
+- เริ่มจากงบปีก่อนได้: ยอดเดิม, ยอดที่ใช้จริง หรือ ±%
+- งบใหม่ต้องมีเหตุผล ส่วน G/L account ให้ Accounting เลือกตอน approve
+- งบใหม่ได้แผนกในคำขอเป็น owner
+
+### Adjust budget (แก้กลางปี)
+
+- Manager ขอเปลี่ยนหลาย budget พร้อมกัน → Accounting approve และ apply **[ยืนยัน]**
+- เก็บเป็น**ผลต่าง** ถ้ายอดปัจจุบันเปลี่ยนระหว่างรอ ให้ใช้ผลต่างกับยอดล่าสุด **[สมมติ]**
+- Budget ที่อยู่ในคำขอ `SUBMITTED` ของปีเดียวกันแล้ว แก้ในใบอื่นไม่ได้ **[สมมติ]**
+
+### กติการ่วมของ Plan และ Adjust
+
+- 1 ใบต่อ 1 company, 1 department และ 1 ปี
+- สถานะ: `DRAFT → SUBMITTED → RETURNED → SUBMITTED … → APPROVED`
+- **Version control [ยืนยัน]:** ทุกครั้งที่ส่งสร้าง version ใหม่ (v1, v2, …) version ที่ส่งแล้วห้ามแก้ เก็บผู้ส่ง เวลา ผลตัดสิน และ comment เทียบ 2 version ได้ และ restore กลับเป็น draft ได้
+- Accounting approve บางรายการและปรับยอดได้ ถ้า reject รายการหรือส่งกลับต้องมี comment
+
+### Transfer
+
+- Accounting สร้าง → Approver อนุมัติ → เงินจึงย้าย (`TRANSFER_OUT` + `TRANSFER_IN` ต้องสำเร็จพร้อมกัน)
+- ทำได้เฉพาะปีที่ `OPEN`, ใน company เดียวกัน **[สมมติ: เสนอแล้ว ไม่มีการค้าน]** และต้นทางต้องมี Available พอ
+- ข้าม G/L source ใน company เดียวกัน POC อนุญาตไว้ **[เปิด]**
+
+### ปีงบ
+
+| Status | Reserve ใหม่ | Actual ของ reservation เดิม |
+|---|---|---|
+| `OPEN` | ได้ | ได้ |
+| `CLOSING` | ไม่ได้ | ได้ |
+| `CLOSED` | ไม่ได้ | ไม่ได้ |
+
+- Accounting เป็นคนสั่งปิดปี ก่อน `CLOSED` ต้อง release รายการค้าง หรือยืนยันว่าจะจัดการเอง
+- "Prepare next year" ช่วยตั้งยอดปีถัดไปทั้งหมดในครั้งเดียว เลือก Continue, Skip หรือ End ต่อ budget
+
+## 7. หน้าจอ
+
+| หน้า | จุดสำคัญ |
+|---|---|
+| Budget list | จัดกลุ่ม **Year → Company → G/L source → G/L account** เรียง G/L ตามเลขบัญชี |
+| Budget detail | Overview by year, Ledger, Reservations, Owners & attributes |
+| Create / Edit budget | เลือก Company ก่อน แล้วจึงเลือก source และ G/L account ของ company นั้น |
+| Plan budget, Adjust budget | List, edit, review, view และ Versions |
+| History | แยก tab **Use** และ **Transfer** |
+| Transfer, Approval inbox, Fiscal year, Prepare next year, Attributes | ตาม flow ด้านบน |
+| Try a budget | หน้าทดสอบ แทน consumer system |
+
+Profile และตัวสลับ role อยู่มุมขวาบน
+
+## 8. Code ใน repo นี้
+
+```sh
+npm install
+npm run dev
+npm run build   # output: dist/
+```
+
+React + Vite, JavaScript ล้วน ไม่มี router, state library, TypeScript, test หรือ lint
+
+| ไฟล์ | หน้าที่ |
+|---|---|
+| `src/BudgetApp.jsx` | ข้อมูลตัวอย่าง (`seed()`), state และ business rule ทั้งหมด |
+| `src/View.jsx` | JSX ของทุกหน้า รับค่าและ handler ผ่าน prop `v` |
+| `src/styles.css` | class ที่ใช้ร่วมกัน ส่วน style อื่นเป็น inline |
+
+วิธีอ่าน `BudgetApp.jsx`:
+
+- `bal(budgetId, year, entries?)` คำนวณยอดทั้งหมดจาก ledger เป็นจุดเดียวที่คิดยอด
+- `renderVals()` ยาวมาก สร้าง view model ให้ `View` แบ่งด้วย comment เช่น `/* transfer */`
+- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `us` Try a budget, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal
+- `NOW` ถูก fix ไว้ที่ `2026-12-22 15:30` และมีเลขปี 2026/2027 hard-code อยู่หลายจุด
+
+ข้อจำกัดที่**ห้ามยกไป production**:
+
+- Department ใช้ string เช่น `"MKT, Company A"` เป็น identity ของจริงต้องใช้ ID
+- ID ของ budget สุ่มด้วย `Math.random()` และเลขเอกสารนับจาก state
+- Rule และสิทธิ์อยู่ฝั่ง browser ทั้งหมด ของจริงต้องบังคับที่ server
+- ไฟล์ใหญ่และรวมทุกหน้าไว้ด้วยกัน ใช้เป็น reference ของพฤติกรรม ไม่ใช่ของโครงสร้าง code
+
+## 9. สิ่งที่เปลี่ยนไปจาก grooming doc เดิม
+
+| Doc เดิม | ปัจจุบัน |
+|---|---|
+| ERP คือ D365BC อย่างเดียว | มี D365BC และ Peak |
+| Mapping ไป G/L groom แยก | เลือก G/L account ตอนสร้าง budget |
+| อ้างอิงด้วยรหัสแบบ `MKT-TRAVEL` | ใช้ uid กับชื่อ ไม่มี code |
+| Owner คือเจ้าของ budget | Owner คือผู้ใช้งบได้ |
+| มีหน้า Allocation | ตัดออก ใส่ยอดตอนสร้าง |
+| ไม่มี Company | Company เป็น main data |
+| Budget Owner ขอ transfer ได้ | POC ให้เฉพาะ Accounting **[เปิด]** ว่าจะให้ Owner ขอด้วยไหม |
+| ไม่มี Plan / Adjust | มี พร้อม version control |
+| ต้องรองรับ multi-currency | งบทุก company เป็น THB แต่รายการใช้จ่ายสกุลอื่นยัง **[เปิด]** |
+
+ที่ยังใช้ตาม doc เดิม: reservation อยู่ใน Budget Service อย่างเดียว ไม่ส่ง commitment ไป ERP, ERP เป็น final source สำหรับ audit, ปล่อย domain event ให้ adapter (แนะนำ outbox pattern), คำขอตั้งต้นจากระบบต้นทางให้ manager ของผู้ขอ approve
+
+## 10. คำถามที่ยังเปิด
+
+ควรได้คำตอบก่อนทำ API:
+
+1. Actual สูงกว่ายอดที่จอง: หักตามจริงเลย หรือต้อง approve ส่วนเกินก่อน? POC block ไว้
+2. D365BC และ Peak ส่ง reservation ID กลับมาพร้อม actual ได้ไหม? ถ้าไม่ได้จะจับคู่อย่างไร?
+3. ยอดใน Plan และ Adjust จบที่ Accounting หรือต้องผ่าน Approver อีกชั้น?
+4. รายการใช้จ่ายสกุลอื่นใช้ rate วันจองหรือวัน settle และส่วนต่าง FX ตัดงบไหม?
+5. Approval matrix ตามยอดเงินเป็นอย่างไร? ตอนนี้ mock
+
+ตัดสินทีหลังได้:
+
+6. Transfer ข้าม G/L source ได้ไหม และ Budget Owner ขอ transfer เองได้ไหม?
+7. ปีใหม่เปิดให้จองทันทีที่ตั้งยอด หรือเริ่ม 1 มกราคม? POC เปิดทันที
+8. Plan ใช้แทน Prepare next year ได้เลยไหม หรือเก็บไว้ทั้งคู่?
+9. ต้อง sync ยอดงบไป G/L Budget ใน ERP ไหม?
+10. Manager ถอนคำขอที่ส่งแล้วได้ไหม? POC ยังไม่มี
+11. History ต้องมี tab สำหรับการเปลี่ยนยอดและแก้ข้อมูล budget ไหม?
+
+## 11. ถ้าจะเริ่มทำของจริง
+
+1. เริ่มจาก ledger แบบ append-only และ test ของสูตรยอด ห้าม update หรือ delete entry
+2. Reserve ต้อง **atomic** กันสองระบบจองงบเดียวกันพร้อมกัน
+3. Consumer API ต้องมี idempotency key
+4. เก็บเงินเป็น decimal หรือ minor unit ห้ามใช้ float
+5. บังคับสิทธิ์และ scope ที่ server ทุก query
+6. เก็บ audit ว่าใครทำ เมื่อไร และเหตุผล ทั้งการตัดสินใจและการแก้ข้อมูล budget
+7. ทำทีละส่วน: ledger + budget → reserve/settle/release → approval + transfer → Plan/Adjust → adapter ของ D365BC และ Peak
+
+Phase 2 ตาม doc เดิม: ค้น reservation ข้าม budget, reconciliation report, BudgetGroup สำหรับ report และหน้า Settings
+
+## 12. Checklist เมื่อแก้ POC
+
+- `npm run build` ผ่าน และไม่มี error ใน console
+- ลองสลับอย่างน้อย Accounting, Marketing Manager, IT Manager และ Approver
+- Marketing Manager เห็น MKT ของ Company A และ B ส่วน IT Manager เห็นเฉพาะ IT ของ Company A
+- ยอดใน list, detail และ ledger ตรงกัน
+- ถ้า rule เปลี่ยน ให้แก้ไฟล์นี้ด้วย
