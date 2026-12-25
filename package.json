@@ -6,14 +6,19 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test": "bun test tests"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "next": "^16.5.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
-    "prettier": "^3.10.3"
+    "@electric-sql/pglite": "^0.6.4",
+    "prettier": "^3.10.3",
+    "supabase": "^3.8.0"
   }
 }

@@ -1,0 +1,103 @@
+# Database contract
+
+The browser calls Next.js Server Actions, those call Postgres functions, and after every
+change the server sends back a new snapshot. Behaviour comes from `renderVals()` in
+`src/BudgetApp.jsx` (as of commit `c9b14be`) and `CLAUDE.md`; this file fixes the names.
+
+## Files
+
+| File | Content |
+|---|---|
+| `supabase/migrations/0001_schema.sql` | Tables, helpers, `get_snapshot()`, privileges. Do not edit after the split. |
+| `supabase/migrations/0002_sample_data.sql` | `reset_sample_data()` |
+| `supabase/migrations/0003_core.sql` | Core functions |
+| `supabase/migrations/0004_planning.sql` | Planning functions |
+| `tests/db/helper.js` | `freshDb()`: in-memory Postgres with all migrations. Run with `bun run test`. |
+
+## Rules for every function
+
+- `language plpgsql security definer set search_path = public, pg_temp`, returns `jsonb`.
+- Then `revoke all on function … from public, anon, authenticated` and `grant execute … to service_role`. `foundation.test.js` checks this.
+- First parameter `p_actor text`: `accounting`, `manager-mkt`, `manager-it`, `owner`, `approver` or `viewer`. Start with `require_role(p_actor, …)`; use the returned `name` as the person in the ledger and decisions. Managers are limited to `actor_scopes`.
+- Lock in this order: `lock_year()`, `lock_budgets()`, the document row (`for update`). Check status and balances only after locking.
+- Money moves only through `add_entry()`. Amounts must be positive unless stated, with at most 2 decimals.
+- Business errors use `fail(code, message)`. The message is English and shown to the user.
+- Dates use `now()`.
+
+Error codes: `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `NAME_TAKEN`, `LOCKED` (field locked because the budget is used), `YEAR_NOT_OPEN`, `INSUFFICIENT`, `WRONG_STATUS`, `STALE` (someone changed it first), `IN_USE`, `IMMUTABLE`.
+
+## Read and reset
+
+| Function | Returns |
+|---|---|
+| `get_snapshot()` | `{budgets, ledger, resv, transfers, plans, adjs, adefs, years}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
+| `reset_sample_data()` | `{}`. No actor. |
+
+Owners are `[{t: 'person'|'department'|'company', n}]`, attributes `[{k, v}]`, a G/L account is `Company A|D365BC:10100`, a department is `MKT, Company A`.
+
+## Core functions (0003)
+
+| Function | Role | Returns |
+|---|---|---|
+| `create_budget(p_actor, p_name, p_company, p_gl, p_owners jsonb, p_attrs jsonb, p_year int, p_amount numeric)` | accounting | `{id}` |
+| `update_budget(p_actor, p_budget, p_name, p_company, p_gl, p_owners jsonb, p_attrs jsonb)` | accounting | `{id}` |
+| `set_budget_amount(p_actor, p_budget, p_year int, p_amount numeric, p_expected numeric, p_reason text)` | accounting | `{type, diff}` |
+| `set_budget_end(p_actor, p_budget, p_last int)`; null = continues | accounting | `{}` |
+| `reserve_budget(p_actor, p_requester, p_budget, p_year int, p_amount numeric, p_source_system, p_source_ref)` | accounting, owner | `{id, held, over, duplicate}` |
+| `settle_reservation(p_actor, p_reservation, p_actual numeric)` | accounting, owner | `{id, actual, released}` |
+| `release_reservation(p_actor, p_reservation)` | accounting, owner | `{id, released}` |
+| `approve_over_budget(p_actor, p_reservation, p_note)` | approver | `{id}` |
+| `request_transfer_for(p_actor, p_reservation)` | approver | `{id}` |
+| `reject_over_budget(p_actor, p_reservation, p_note)` | approver | `{id}` |
+| `create_transfer(p_actor, p_from, p_to, p_year int, p_amount numeric, p_reason)` | accounting | `{id}` |
+| `approve_transfer(p_actor, p_transfer, p_note)` | approver | `{id}` |
+| `reject_transfer(p_actor, p_transfer, p_note)` | approver | `{id}` |
+| `set_year_status(p_actor, p_year int, p_status, p_ack boolean)` | accounting | `{year, status}` |
+
+- `set_budget_amount`: `p_amount` is the new base amount (ALLOCATE + ADJUST, without transfers), 0 allowed. `p_expected` is the base the user saw; `STALE` if it changed.
+- `reserve_budget`: the requester must be an owner; the `owner` role may only act for itself. Same system + reference returns the first reservation with `duplicate: true` and reserves nothing.
+- `settle_reservation`: only `HELD`, year `OPEN` or `CLOSING`, actual above the held amount is refused (`INVALID`).
+- `release_reservation`: allowed in every year status, as in the POC (open question).
+- Approving needs an `OPEN` year. Rejecting works in any year.
+- Reject notes are required.
+
+## Planning functions (0004)
+
+| Function | Role | Returns |
+|---|---|---|
+| `create_plan(p_actor, p_company, p_year int, p_lines jsonb)` | manager | `{id}` |
+| `save_plan(p_actor, p_plan, p_lines jsonb)` | manager | `{id}` |
+| `delete_plan(p_actor, p_plan)`; DRAFT only | manager | `{}` |
+| `submit_plan(p_actor, p_plan, p_lines jsonb)` | manager | `{id, version}` |
+| `return_plan(p_actor, p_plan, p_note)` | accounting | `{id}` |
+| `approve_plan(p_actor, p_plan, p_version int, p_lines jsonb, p_note)` | accounting | `{id, created, updated, total}` |
+| `create_adjustment(p_actor, p_company, p_year int)` | manager | `{id}` |
+| `save_adjustment(p_actor, p_adjustment, p_lines jsonb, p_reason)` | manager | `{id}` |
+| `delete_adjustment(p_actor, p_adjustment)`; DRAFT only | manager | `{}` |
+| `submit_adjustment(p_actor, p_adjustment, p_lines jsonb, p_reason)` | manager | `{id, version}` |
+| `return_adjustment(p_actor, p_adjustment, p_note)` | accounting | `{id}` |
+| `approve_adjustment(p_actor, p_adjustment, p_version int, p_lines jsonb, p_note)` | accounting | `{id, changed, net}` |
+| `prepare_year(p_actor, p_year int, p_amounts jsonb, p_end text[])` | accounting | `{year, set, ended}` |
+| `save_attribute(p_actor, p_key, p_definition jsonb)`; `p_key` null = new | accounting | `{key}` |
+| `remove_attribute(p_actor, p_key)` | accounting | `{}` |
+
+Line shapes, identical in the snapshot and in the parameters:
+
+```text
+plan        {id, b?, name?, cat?, cost?, amt, reason, ok?, appr?, src?, gl?, wasNew?}
+adjustment  {b, from, amt, note, ok?, appr?, done?}
+```
+
+- The database never trusts derived values from the browser. It keeps only the fields the role may set: a manager sets `id, b, name, cat, cost, amt, reason` or `b, amt, note`; Accounting sets only `ok, appr, src, gl` (plan) or `ok, appr` (adjustment) on the submitted lines, matched by `id` or `b`.
+- `save_*` accepts unfinished lines (empty name, amount 0). `submit_*` validates everything and creates the next version.
+- `from` (adjustment) is the budget amount including transfers. On `save_adjustment` a line keeps its stored `from`, and a new line gets the current amount. On `submit_adjustment` every `from` becomes the current amount. Returning a request keeps `from`; that fixes the `NaN` bug.
+- `approve_adjustment`: without `appr`, the new amount is the current amount + (`amt` − `from`). With `appr`, it is `appr`. `done` stores the applied difference. The ledger entry is `ADJUST` with the request ID as reference.
+- `approve_*` needs `p_version` to be the latest version (`STALE` otherwise), a note when a line is rejected, and at least one approved line.
+- `approve_plan` creates the new budgets (owner = the department of the plan, attributes department, category, costType), uses `ALLOCATE` when the year had no base amount and `ADJUST` for the difference otherwise, creates the fiscal year as `OPEN` if it is missing, and stores `b`, `ok`, `appr`, `wasNew` on the lines.
+- `prepare_year`: `p_amounts` is `{budgetId: amount}` for budgets without a base amount in that year (`STALE` if one has it already); `p_end` budgets get `last = p_year - 1`.
+- `save_attribute` definition: `{k, type, opts}`. Default attributes keep name and type, used ones too. A used option cannot be removed (`IN_USE`). `department` cannot be edited.
+
+## Server module (`src/server/`)
+
+- `db.js` (`import 'server-only'`) exports `rpc(name, args)`. With `SUPABASE_URL` and `SUPABASE_SECRET_KEY` it uses `@supabase/supabase-js`. Without them, and only outside production, it uses PGlite with the files in `supabase/migrations`, stored in `.pglite/` (git-ignored), so `bun run dev` works without Docker. In production missing variables are an error.
+- `actions.js` (`'use server'`) has one exported action per user operation, or one dispatcher with an explicit allow-list of the functions above. It returns `{ok: true, result, snapshot}` or `{ok: false, code, message, snapshot}`. Unexpected errors are logged on the server and shown as a generic message.
