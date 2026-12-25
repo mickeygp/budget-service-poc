@@ -12,7 +12,7 @@ export default function View({ v }) {
         minHeight: '100vh',
         background: '#ECF0F2',
         color: '#15222D',
-        fontFamily: "'IBM Plex Sans Thai', 'Noto Sans Thai', sans-serif",
+        fontFamily: "var(--font-sans), 'Noto Sans Thai', sans-serif",
         fontSize: '14.5px',
         lineHeight: '1.5',
       }}

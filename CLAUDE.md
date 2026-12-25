@@ -193,15 +193,18 @@ Profile และตัวสลับ role อยู่มุมขวาบน
 ## 8. Code ใน repo นี้
 
 ```sh
-npm install
-npm run dev
-npm run build   # output: dist/
+bun install
+bun run dev     # http://localhost:3000
+bun run build   # output: .next/
 ```
 
-React + Vite, JavaScript ล้วน ไม่มี router, state library, TypeScript, test หรือ lint
+Next.js (App Router) + React ใช้ bun (lockfile คือ `bun.lock`) JavaScript ล้วน ไม่มี state library, TypeScript, test หรือ lint
+
+มี route เดียวคือ `/` ทั้ง app เป็น client component (`'use client'` ใน `BudgetApp.jsx`) การเปลี่ยนหน้าใช้ state ไม่ใช่ URL
 
 | ไฟล์ | หน้าที่ |
 |---|---|
+| `src/app/layout.jsx`, `src/app/page.jsx` | จุดเริ่มของ Next.js: metadata, font และหน้าเดียวของ app |
 | `src/BudgetApp.jsx` | ข้อมูลตัวอย่าง (`seed()`), state และ business rule ทั้งหมด |
 | `src/View.jsx` | JSX ของทุกหน้า รับค่าและ handler ผ่าน prop `v` |
 | `src/styles.css` | class ที่ใช้ร่วมกัน ส่วน style อื่นเป็น inline |
@@ -269,7 +272,7 @@ Phase 2 ตาม doc เดิม: ค้น reservation ข้าม budget, r
 
 ## 12. Checklist เมื่อแก้ POC
 
-- `npm run build` ผ่าน และไม่มี error ใน console
+- `bun run build` ผ่าน และไม่มี error ใน console
 - ลองสลับอย่างน้อย Accounting, Marketing Manager, IT Manager และ Approver
 - Marketing Manager เห็น MKT ของ Company A และ B ส่วน IT Manager เห็นเฉพาะ IT ของ Company A
 - ยอดใน list, detail และ ledger ตรงกัน
