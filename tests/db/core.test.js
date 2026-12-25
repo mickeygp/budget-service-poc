@@ -20,7 +20,9 @@ afterEach(async () => {
   const s = await t.snap();
   for (const b of s.budgets)
     for (const y of Object.keys(s.years).map(Number)) {
-      const held = s.resv.filter((r) => r.b === b.id && r.y === y && ['HELD', 'PENDING_APPROVAL'].includes(r.st)).reduce((a, r) => a + r.held, 0);
+      const held = s.resv
+        .filter((r) => r.b === b.id && r.y === y && ['HELD', 'PENDING_APPROVAL'].includes(r.st))
+        .reduce((a, r) => a + r.held, 0);
       expect([b.name, y, (await t.bal(b.id, y)).reserved]).toEqual([b.name, y, held]);
     }
 });
@@ -104,7 +106,9 @@ describe('settle and release', () => {
   test('settle consumes the actual and returns the rest', async () => {
     const { id } = await reserve({ p_amount: 20000 });
     const b0 = await t.bal(TRAVEL, 2026);
-    expect(await t.rpc('settle_reservation', { p_actor: 'owner', p_reservation: id, p_actual: 19500.25 })).toMatchObject({ released: 499.75 });
+    expect(await t.rpc('settle_reservation', { p_actor: 'owner', p_reservation: id, p_actual: 19500.25 })).toMatchObject({
+      released: 499.75,
+    });
     const b1 = await t.bal(TRAVEL, 2026);
     expect(b1.consumed - b0.consumed).toBe(19500.25);
     expect(b1.available - b0.available).toBeCloseTo(499.75, 2);
@@ -153,7 +157,14 @@ describe('over-budget decisions', () => {
     await t.rpc('request_transfer_for', { p_actor: 'approver', p_reservation: RSV });
     expect((await resv(RSV)).wait).toBe(true);
     await refused('request_transfer_for', { p_actor: 'approver', p_reservation: RSV }, 'WRONG_STATUS');
-    await t.rpc('set_budget_amount', { p_actor: 'accounting', p_budget: TRAVEL, p_year: 2027, p_amount: 900000, p_expected: 500000, p_reason: '' });
+    await t.rpc('set_budget_amount', {
+      p_actor: 'accounting',
+      p_budget: TRAVEL,
+      p_year: 2027,
+      p_amount: 900000,
+      p_expected: 500000,
+      p_reason: '',
+    });
     await refused('request_transfer_for', { p_actor: 'approver', p_reservation: 'RSV-2163' }, 'INVALID');
   });
 
@@ -270,7 +281,9 @@ describe('budgets', () => {
 
   test('an unused budget can move to another company', async () => {
     await t.rpc('update_budget', {
-      ...edit(make({ p_name: 'Laptops B', p_company: 'Company B', p_gl: 'Company B|D365BC:10200', p_attrs: [{ k: 'department', v: 'FIN' }] })),
+      ...edit(
+        make({ p_name: 'Laptops B', p_company: 'Company B', p_gl: 'Company B|D365BC:10200', p_attrs: [{ k: 'department', v: 'FIN' }] }),
+      ),
       p_budget: LAPTOPS,
     });
     expect((await t.snap()).budgets.find((b) => b.id === LAPTOPS)).toMatchObject({ co: 'Company B', name: 'Laptops B' });

@@ -152,3 +152,7 @@ a:hover {
   background: #fadfdc;
   color: #8e1c15;
 }
+.bs[aria-busy='true'],
+.bs[aria-busy='true'] button {
+  cursor: progress;
+}

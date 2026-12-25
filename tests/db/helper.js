@@ -22,7 +22,9 @@ export async function freshDb() {
   // Calls a function the way the server does: named arguments, as service_role.
   const rpc = async (fn, args = {}) => {
     const keys = Object.keys(args);
-    const vals = keys.map((k) => (args[k] !== null && typeof args[k] === 'object' && !Array.isArray(args[k]) ? JSON.stringify(args[k]) : args[k]));
+    const vals = keys.map((k) =>
+      args[k] !== null && typeof args[k] === 'object' && !Array.isArray(args[k]) ? JSON.stringify(args[k]) : args[k],
+    );
     await db.exec('set role service_role');
     try {
       const r = await db.query(`select ${fn}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, vals);

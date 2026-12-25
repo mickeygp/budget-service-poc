@@ -84,13 +84,29 @@ describe('plan', () => {
   });
 
   test('partial approval needs a comment and at least one approved item', async () => {
-    const no = (ids) => J([...ids.map((id) => ({ id, ok: false })), ...[3, 4].filter((i) => !ids.includes(i)).map((id) => ({ id, gl: GL }))]);
+    const no = (ids) =>
+      J([...ids.map((id) => ({ id, ok: false })), ...[3, 4].filter((i) => !ids.includes(i)).map((id) => ({ id, gl: GL }))]);
     const a = { ...acc, p_plan: 'PLN-002', p_version: 2 };
     await refused('approve_plan', { ...a, p_lines: no([4]), p_note: ' ' }, 'INVALID');
     await refused('approve_plan', { ...a, p_lines: no([1, 2, 3, 4]), p_note: 'x' }, 'INVALID');
     await refused('approve_plan', { ...a, p_lines: '[]', p_note: '' }, 'INVALID'); // no G/L account chosen
-    await refused('approve_plan', { ...a, p_lines: J([{ id: 3, gl: 'Company B|D365BC:10100' }, { id: 4, ok: false }]), p_note: 'x' }, 'INVALID');
-    expect(await t.rpc('approve_plan', { ...a, p_lines: no([4]), p_note: 'Later' })).toMatchObject({ created: 1, updated: 2, total: 1800000 });
+    await refused(
+      'approve_plan',
+      {
+        ...a,
+        p_lines: J([
+          { id: 3, gl: 'Company B|D365BC:10100' },
+          { id: 4, ok: false },
+        ]),
+        p_note: 'x',
+      },
+      'INVALID',
+    );
+    expect(await t.rpc('approve_plan', { ...a, p_lines: no([4]), p_note: 'Later' })).toMatchObject({
+      created: 1,
+      updated: 2,
+      total: 1800000,
+    });
     expect((await plan('PLN-002')).lines[3]).toMatchObject({ id: 4, ok: false });
     expect((await t.snap()).budgets.some((b) => b.name === 'Monitoring tools')).toBe(false);
   });
@@ -172,7 +188,12 @@ describe('adjustment', () => {
     expect(x.st).toBe('RETURNED');
     expect(x.lines.map((l) => l.from)).toEqual([1200000, 600000, 800000]);
     const { id } = await t.rpc('create_adjustment', { ...mkt, p_company: 'Company A', p_year: 2026 });
-    await t.rpc('save_adjustment', { ...mkt, p_adjustment: id, p_lines: J([{ b: EVENT, amt: 0, note: '', from: 1, done: 5 }]), p_reason: '' });
+    await t.rpc('save_adjustment', {
+      ...mkt,
+      p_adjustment: id,
+      p_lines: J([{ b: EVENT, amt: 0, note: '', from: 1, done: 5 }]),
+      p_reason: '',
+    });
     expect((await adj(id)).lines).toEqual([{ b: EVENT, from: 400000, amt: 0, note: '' }]);
   });
 
@@ -193,7 +214,10 @@ describe('adjustment', () => {
 
   test('Accounting may change or reject single budgets', async () => {
     const a = { ...acc, p_adjustment: 'ADJ-001', p_version: 1 };
-    const l = J([{ b: CLOUD, appr: 1210000 }, { b: LICENSES, ok: false }]);
+    const l = J([
+      { b: CLOUD, appr: 1210000 },
+      { b: LICENSES, ok: false },
+    ]);
     await refused('approve_adjustment', { ...a, p_lines: l, p_note: '' }, 'INVALID');
     await refused('approve_adjustment', { ...a, p_version: 0, p_lines: l, p_note: 'x' }, 'STALE');
     await refused('approve_adjustment', { ...a, p_lines: J([{ b: CLOUD, appr: 1199999 }]), p_note: '' }, 'INSUFFICIENT');

@@ -45,7 +45,12 @@ test('the ledger is append-only and sent versions are locked', async () => {
     "update plan_versions set note = 'x' where status = 'RETURNED'",
     'delete from plan_versions',
   ])
-    expect(await t.db.exec(q).then(() => 'ok', (e) => e.detail)).toBe('IMMUTABLE');
+    expect(
+      await t.db.exec(q).then(
+        () => 'ok',
+        (e) => e.detail,
+      ),
+    ).toBe('IMMUTABLE');
 });
 
 test('public roles reach nothing, and the server only reaches its functions', async () => {
@@ -54,7 +59,11 @@ test('public roles reach nothing, and the server only reaches its functions', as
   for (const { n, rls } of tables) {
     expect(rls).toBe(true);
     for (const r of ['anon', 'authenticated', 'service_role']) {
-      const q = await t.db.query('select has_table_privilege($1, $2, $3) as p', [r, `public.${n}`, 'select, insert, update, delete, truncate']);
+      const q = await t.db.query('select has_table_privilege($1, $2, $3) as p', [
+        r,
+        `public.${n}`,
+        'select, insert, update, delete, truncate',
+      ]);
       expect([n, r, q.rows[0].p]).toEqual([n, r, false]);
     }
   }

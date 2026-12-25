@@ -1,9 +1,10 @@
 'use client';
 
 import React from 'react';
+import { callDatabase } from './server/actions.js';
+import { mergeSnapshot } from './snapshot.js';
 import View from './View.jsx';
 
-const NOW = '2026-12-22 15:30';
 const PEOPLE = ['Pakorn Wattanakul', 'Manassawee Thongdee', 'Teerapat Sukjai', 'Onanong Prommas', 'Kitti Saengthong', 'Nattaya Boonmee'];
 const CA = 'Company A',
   CB = 'Company B',
@@ -14,7 +15,7 @@ const DIR = { person: PEOPLE, department: COS.flatMap((c) => DEPTS[c].map((d) =>
 const TL = { person: 'Person', department: 'Department', company: 'Company' };
 const DEF = ['department', 'category', 'costType', 'project'];
 const av = (b, k) => (b.attrs.find((a) => a.k === k) || {}).v || '';
-const defs = (...v) => DEF.map((k, i) => ({ k, v: v[i] || '' }));
+const defs = () => DEF.map((k) => ({ k, v: '' }));
 const GL = [
   ...[
     ['D365BC', '10100', 'Marketing & advertising'],
@@ -43,18 +44,12 @@ const glName = (k) => {
   const g = gla(k);
   return g.src + ' ' + g.code + ' ' + g.name;
 };
-const newId = () => 'bgt_' + Array.from({ length: 8 }, () => '0123456789abcdefghjkmnpqrstvwxyz'[Math.floor(Math.random() * 32)]).join('');
 const ME = { accounting: 'Natcha Srisuk', owner: PEOPLE[0], approver: 'Wipa Chanpen', viewer: 'Auditor' };
 const MGRS = {
   'manager-mkt': { name: 'Siriporn Chaiwat', dept: 'MKT', cos: [CA, CB], title: 'Marketing Manager' },
   'manager-it': { name: 'Anan Phromsiri', dept: 'IT', cos: [CA], title: 'IT Manager' },
 };
 const PST = { DRAFT: 'grey', SUBMITTED: 'amber', RETURNED: 'red', APPROVED: 'green' };
-const addVer = (x, lines, by, reason) => [
-  ...(x.vers || []),
-  { n: (x.vers || []).length + 1, at: NOW, by, st: 'SUBMITTED', lines: lines.map((l) => ({ ...l })), reason: reason || '' },
-];
-const endVer = (x, o) => (x.vers || []).map((v, i, a) => (i === a.length - 1 ? { ...v, ...o } : v));
 const vName = (x) => (x && (x.vers || []).length ? 'v' + x.vers.length : '');
 const PC = Object.fromEntries(PEOPLE.map((n, i) => [n, i === 5 ? CB : CA])),
   PD = Object.fromEntries(['MKT', 'MKT', 'IT', 'HR', 'OPS', 'MKT'].map((d, i) => [PEOPLE[i], dn(d, PC[PEOPLE[i]])]));
@@ -84,331 +79,99 @@ const LTC = {
   CONSUME: 'blue',
 };
 
-function seed() {
-  const own = (co) => (o) =>
-    typeof o === 'number' ? { t: 'person', n: PEOPLE[o] } : COS.includes(o) ? { t: 'company', n: o } : { t: 'department', n: dn(o, co) };
-  const B = (id, co, name, gl, attrs, ...o) => ({ id, co, name, gl: co + '|' + gl, owners: o.map(own(co)), attrs: defs(...attrs) });
-  const budgets = [
-    B('bgt_7k2m9qxa', CA, 'Employee training', 'Peak:400200', ['HR', 'Training', 'OPEX'], 'Company A'),
-    B('bgt_c4v8n1rt', CA, 'Cloud infrastructure', 'D365BC:10300', ['IT', 'Cloud', 'OPEX'], 2),
-    B('bgt_w5n2c7bq', CA, 'Laptops', 'D365BC:15100', ['IT', 'Equipment', 'CAPEX'], 'IT'),
-    B('bgt_e3u6r9td', CA, 'ERP upgrade', 'D365BC:15200', ['IT', 'Software', 'CAPEX', 'ERP-2027'], 2, 'IT'),
-    B('bgt_p93dz6hw', CA, 'Software licenses', 'D365BC:10300', ['IT', 'Software', 'OPEX'], 'IT'),
-    B('bgt_5fj0y7ke', CA, 'Brand', 'D365BC:10100', ['MKT', 'Advertising', 'OPEX'], 1),
-    B('bgt_x81bs4mg', CA, 'Event advertising', 'D365BC:10100', ['MKT', 'Advertising', 'OPEX', 'Event-2026'], 'MKT'),
-    B('bgt_h6q3w0vn', CA, 'Event travel', 'D365BC:10200', ['MKT', 'Travel', 'OPEX', 'Event-2026'], 0),
-    B('bgt_2tr9e5cd', CA, 'Product A launch', 'D365BC:10100', ['MKT', 'Advertising', 'OPEX', 'Launch-A'], 0),
-    B('bgt_m0a7x4jp', CA, 'Marketing travel', 'D365BC:10200', ['MKT', 'Travel', 'OPEX'], 0, 'MKT'),
-    B('bgt_z8g1k6fy', CA, 'Freight and warehousing', 'Peak:400100', ['OPS', 'Logistics', 'OPEX'], 4, 'OPS'),
-    B('bgt_q4n7d2ha', CB, 'Brand', 'D365BC:10100', ['MKT', 'Advertising', 'OPEX'], 'MKT'),
-    B('bgt_t6y1s9pe', CB, 'Office supplies', 'Peak:400300', ['OPS', '', 'OPEX'], CB),
-  ];
-  const al = {
-    2025: { bgt_7k2m9qxa: 300000, bgt_c4v8n1rt: 1000000, bgt_5fj0y7ke: 650000, bgt_m0a7x4jp: 420000, bgt_z8g1k6fy: 1500000 },
-    2026: {
-      bgt_w5n2c7bq: 600000,
-      bgt_7k2m9qxa: 350000,
-      bgt_c4v8n1rt: 1200000,
-      bgt_p93dz6hw: 800000,
-      bgt_5fj0y7ke: 700000,
-      bgt_x81bs4mg: 400000,
-      bgt_h6q3w0vn: 150000,
-      bgt_2tr9e5cd: 1000000,
-      bgt_m0a7x4jp: 480000,
-      bgt_z8g1k6fy: 1650000,
-      bgt_q4n7d2ha: 300000,
-      bgt_t6y1s9pe: 120000,
-    },
-    2027: { bgt_e3u6r9td: 2500000, bgt_c4v8n1rt: 1400000, bgt_2tr9e5cd: 900000, bgt_m0a7x4jp: 500000 },
-  };
-  const ledger = [];
-  Object.keys(al).forEach((y) =>
-    Object.keys(al[y]).forEach((b) =>
-      ledger.push({
-        at: { 2025: '2025-01-06', 2026: '2026-01-05', 2027: '2026-12-01' }[y] + ' 09:00',
-        b,
-        y: +y,
-        t: 'ALLOCATE',
-        amt: al[y][b],
-        ref: 'FY' + y,
-        by: ME.accounting,
-      }),
-    ),
-  );
-  const WHO = {
-    bgt_7k2m9qxa: 3,
-    bgt_c4v8n1rt: 2,
-    bgt_p93dz6hw: 2,
-    bgt_h6q3w0vn: 0,
-    bgt_2tr9e5cd: 0,
-    bgt_z8g1k6fy: 4,
-    bgt_q4n7d2ha: 5,
-    bgt_t6y1s9pe: 5,
-  };
-  const R = (id, b, y, amt, st, at, sys, ref, x) => ({
-    id,
-    b,
-    y,
-    amt,
-    held: amt,
-    over: 0,
-    st,
-    at,
-    sys,
-    ref,
-    by: PEOPLE[WHO[b] ?? 1],
-    ...(x || {}),
-  });
-  const S = 'SETTLED',
-    H = 'HELD',
-    P = 'PENDING_APPROVAL',
-    PR = 'Purchase Request',
-    TR = 'Travel Request';
-  const resv = [
-    R('RSV-1043', 'bgt_7k2m9qxa', 2025, 260000, S, '2025-04-02', PR, 'PR-25-0112', { act: 255000 }),
-    R('RSV-1051', 'bgt_c4v8n1rt', 2025, 960000, S, '2025-04-20', PR, 'PR-25-0140', { act: 948200 }),
-    R('RSV-1077', 'bgt_5fj0y7ke', 2025, 610000, S, '2025-06-11', PR, 'PR-25-0201', { act: 598000 }),
-    R('RSV-1090', 'bgt_m0a7x4jp', 2025, 390000, S, '2025-07-08', TR, 'TR-25-0077', { act: 371400 }),
-    R('RSV-1102', 'bgt_z8g1k6fy', 2025, 1420000, S, '2025-08-01', PR, 'PR-25-0260', { act: 1420000 }),
-    R('RSV-2011', 'bgt_7k2m9qxa', 2026, 180000, S, '2026-03-12', PR, 'PR-26-0088', { act: 172000 }),
-    R('RSV-2147', 'bgt_7k2m9qxa', 2026, 60000, H, '2026-11-20', PR, 'PR-26-0391'),
-    R('RSV-2015', 'bgt_c4v8n1rt', 2026, 900000, S, '2026-03-30', PR, 'PR-26-0102', { act: 880000 }),
-    R('RSV-2129', 'bgt_c4v8n1rt', 2026, 200000, H, '2026-10-28', PR, 'PR-26-0350'),
-    R('RSV-2160', 'bgt_c4v8n1rt', 2026, 180000, P, '2026-12-18', PR, 'PR-26-0422', { held: 120000, over: 60000, by: PEOPLE[2] }),
-    R('RSV-2032', 'bgt_p93dz6hw', 2026, 640000, S, '2026-05-06', PR, 'PR-26-0151', { act: 640000 }),
-    R('RSV-2151', 'bgt_p93dz6hw', 2026, 70000, H, '2026-12-02', PR, 'PR-26-0402', { fx: 'from USD 2,000' }),
-    R('RSV-2040', 'bgt_5fj0y7ke', 2026, 420000, S, '2026-05-19', PR, 'PR-26-0163', { act: 405500 }),
-    R('RSV-2098', 'bgt_x81bs4mg', 2026, 350000, S, '2026-08-14', PR, 'PR-26-0270', { act: 347000 }),
-    R('RSV-2144', 'bgt_x81bs4mg', 2026, 40000, H, '2026-11-17', PR, 'PR-26-0384'),
-    R('RSV-2101', 'bgt_h6q3w0vn', 2026, 90000, S, '2026-08-15', TR, 'TR-26-0093', { act: 86300 }),
-    R('RSV-2063', 'bgt_2tr9e5cd', 2026, 620000, S, '2026-06-22', PR, 'PR-26-0198', { act: 601000 }),
-    R('RSV-2136', 'bgt_2tr9e5cd', 2026, 150000, H, '2026-11-04', PR, 'PR-26-0366'),
-    R('RSV-2021', 'bgt_m0a7x4jp', 2026, 260000, S, '2026-04-08', TR, 'TR-26-0041', { act: 248600 }),
-    R('RSV-2139', 'bgt_m0a7x4jp', 2026, 85000, H, '2026-11-09', TR, 'TR-26-0128'),
-    R('RSV-2007', 'bgt_z8g1k6fy', 2026, 1300000, S, '2026-02-17', PR, 'PR-26-0059', { act: 1284000 }),
-    R('RSV-2141', 'bgt_z8g1k6fy', 2026, 210000, H, '2026-11-12', PR, 'PR-26-0377'),
-    R('RSV-2071', 'bgt_q4n7d2ha', 2026, 180000, S, '2026-07-06', PR, 'PR-26-0221', { act: 176000 }),
-    R('RSV-2148', 'bgt_t6y1s9pe', 2026, 30000, H, '2026-11-24', PR, 'PR-26-0395'),
-    R('RSV-2153', 'bgt_m0a7x4jp', 2027, 220000, H, '2026-12-04', TR, 'TR-26-0135'),
-    R('RSV-2156', 'bgt_m0a7x4jp', 2027, 130000, H, '2026-12-11', TR, 'TR-26-0139'),
-    R('RSV-2163', 'bgt_m0a7x4jp', 2027, 200000, P, '2026-12-21', TR, 'TR-26-0144', { held: 150000, over: 50000 }),
-    R('RSV-2158', 'bgt_2tr9e5cd', 2027, 240000, H, '2026-12-14', PR, 'PR-26-0415'),
-  ];
-  resv.forEach((r) => {
-    const e = (at, t, amt, by) => ledger.push({ at, b: r.b, y: r.y, t, amt, ref: r.id, by });
-    e(r.at + ' 10:20', 'RESERVE', r.held, r.sys);
-    if (r.st === 'SETTLED') {
-      const at = r.at.slice(0, 8) + '28 16:05';
-      e(at, 'CONSUME', r.act, 'ERP Adapter');
-      if (r.held > r.act) e(at, 'RELEASE', r.held - r.act, 'ERP Adapter');
-    }
-  });
-  const transfers = [
-    {
-      id: 'TRF-014',
-      from: 'bgt_5fj0y7ke',
-      to: 'bgt_x81bs4mg',
-      y: 2026,
-      amt: 80000,
-      reason: 'More ads for the year-end event',
-      by: ME.accounting,
-      at: '2026-12-19',
-      st: 'PENDING_APPROVAL',
-    },
-    {
-      id: 'TRF-013',
-      from: 'bgt_2tr9e5cd',
-      to: 'bgt_h6q3w0vn',
-      y: 2026,
-      amt: 50000,
-      reason: 'Extra travel for the event team',
-      by: ME.accounting,
-      at: '2026-09-02',
-      st: 'APPROVED',
-      dBy: ME.approver,
-      dAt: '2026-09-03 11:00',
-    },
-    {
-      id: 'TRF-012',
-      from: 'bgt_p93dz6hw',
-      to: 'bgt_c4v8n1rt',
-      y: 2026,
-      amt: 150000,
-      reason: 'Reuse budget from licenses not renewed',
-      by: ME.accounting,
-      at: '2026-08-20',
-      st: 'REJECTED',
-      dBy: ME.approver,
-      dAt: '2026-08-21 09:40',
-      dNote: 'License renewals not confirmed yet',
-    },
-  ];
-  ledger.push(
-    { at: '2026-09-03 11:00', b: 'bgt_2tr9e5cd', y: 2026, t: 'TRANSFER_OUT', amt: 50000, ref: 'TRF-013', by: ME.approver },
-    { at: '2026-09-03 11:00', b: 'bgt_h6q3w0vn', y: 2026, t: 'TRANSFER_IN', amt: 50000, ref: 'TRF-013', by: ME.approver },
-  );
-  const plans = [
-    {
-      id: 'PLN-003',
-      y: 2027,
-      co: CA,
-      dept: 'MKT',
-      by: MGRS['manager-mkt'].name,
-      st: 'DRAFT',
-      at: '',
-      lines: [
-        { id: 1, b: 'bgt_5fj0y7ke', amt: 735000, reason: 'Media rates up about 5%' },
-        { id: 2, b: 'bgt_x81bs4mg', amt: 420000, reason: '' },
-        { id: 3, name: 'Influencer campaign', cat: 'Advertising', cost: 'OPEX', amt: 300000, reason: 'New channel for Product A' },
-        { id: 4, name: 'Customer roadshow', cat: 'Travel', cost: 'OPEX', amt: 250000, reason: 'Four cities, Q2 and Q3' },
-      ],
-    },
-    {
-      id: 'PLN-002',
-      y: 2027,
-      co: CA,
-      dept: 'IT',
-      by: MGRS['manager-it'].name,
-      st: 'SUBMITTED',
-      at: '2026-12-21',
-      vers: [
-        {
-          n: 1,
-          at: '2026-12-17 13:20',
-          by: MGRS['manager-it'].name,
-          st: 'RETURNED',
-          dBy: ME.accounting,
-          dAt: '2026-12-18 14:10',
-          note: 'Licenses are too high for 12 seats. The team offsite belongs in the HR training budget.',
-          lines: [
-            { id: 1, b: 'bgt_p93dz6hw', amt: 950000, reason: 'More seats' },
-            { id: 2, b: 'bgt_w5n2c7bq', amt: 650000, reason: 'Replace 15 laptops' },
-            { id: 3, name: 'Security audit', cat: 'Software', cost: 'OPEX', amt: 300000, reason: 'Required by the new policy' },
-            { id: 5, name: 'Team offsite', cat: 'Travel', cost: 'OPEX', amt: 120000, reason: 'Yearly planning' },
-          ],
-        },
-        { n: 2, at: '2026-12-21 09:45', by: MGRS['manager-it'].name, st: 'SUBMITTED' },
-      ],
-      lines: [
-        { id: 1, b: 'bgt_p93dz6hw', amt: 850000, reason: '12 more seats' },
-        { id: 2, b: 'bgt_w5n2c7bq', amt: 650000, reason: 'Replace 15 laptops' },
-        { id: 3, name: 'Security audit', cat: 'Software', cost: 'OPEX', amt: 300000, reason: 'Required by the new policy' },
-        { id: 4, name: 'Monitoring tools', cat: 'Cloud', cost: 'OPEX', amt: 180000, reason: 'Alerts for production systems' },
-      ],
-    },
-    {
-      id: 'PLN-001',
-      y: 2027,
-      co: CA,
-      dept: 'MKT',
-      by: MGRS['manager-mkt'].name,
-      st: 'APPROVED',
-      at: '2026-11-24',
-      dBy: ME.accounting,
-      dAt: '2026-12-01 09:00',
-      note: 'Launch amount reduced by 100,000',
-      vers: [
-        {
-          n: 1,
-          at: '2026-11-24 10:05',
-          by: MGRS['manager-mkt'].name,
-          st: 'APPROVED',
-          dBy: ME.accounting,
-          dAt: '2026-12-01 09:00',
-          note: 'Launch amount reduced by 100,000',
-        },
-      ],
-      lines: [
-        { id: 1, b: 'bgt_m0a7x4jp', amt: 500000, ok: true, appr: 500000, reason: '' },
-        { id: 2, b: 'bgt_2tr9e5cd', amt: 1000000, ok: true, appr: 900000, reason: 'Second phase of the launch' },
-      ],
-    },
-  ];
-  const adjs = [
-    {
-      id: 'ADJ-002',
-      y: 2026,
-      co: CA,
-      dept: 'MKT',
-      by: MGRS['manager-mkt'].name,
-      st: 'RETURNED',
-      at: '2026-12-18',
-      dBy: ME.accounting,
-      dAt: '2026-12-19 11:30',
-      dNote: 'Brand still has invoices coming. Keep at least 600,000 there.',
-      reason: 'Brand campaign finished early, events need more',
-      vers: [
-        {
-          n: 1,
-          at: '2026-12-18 16:00',
-          by: MGRS['manager-mkt'].name,
-          st: 'RETURNED',
-          dBy: ME.accounting,
-          dAt: '2026-12-19 11:30',
-          note: 'Brand still has invoices coming. Keep at least 600,000 there.',
-          reason: 'Brand campaign finished early',
-          lines: [
-            { b: 'bgt_5fj0y7ke', from: 700000, amt: 500000, note: '' },
-            { b: 'bgt_x81bs4mg', from: 400000, amt: 500000, note: 'Extra ad slots' },
-            { b: 'bgt_m0a7x4jp', from: 480000, amt: 580000, note: 'Two more trips' },
-          ],
-        },
-      ],
-      lines: [
-        { b: 'bgt_5fj0y7ke', amt: 600000, note: '' },
-        { b: 'bgt_x81bs4mg', amt: 460000, note: 'Extra ad slots' },
-        { b: 'bgt_m0a7x4jp', amt: 520000, note: 'Two more trips' },
-      ],
-    },
-    {
-      id: 'ADJ-001',
-      y: 2026,
-      co: CA,
-      dept: 'IT',
-      by: MGRS['manager-it'].name,
-      st: 'SUBMITTED',
-      at: '2026-12-21',
-      reason: 'Cloud usage grew, laptop replacement moved to next year',
-      vers: [{ n: 1, at: '2026-12-21 10:30', by: MGRS['manager-it'].name, st: 'SUBMITTED' }],
-      lines: [
-        { b: 'bgt_c4v8n1rt', from: 1200000, amt: 1300000, note: 'New production workload' },
-        { b: 'bgt_w5n2c7bq', from: 600000, amt: 450000, note: 'Replace 10 laptops, not 15' },
-        { b: 'bgt_p93dz6hw', from: 800000, amt: 850000, note: '' },
-      ],
-    },
-  ];
-  [...plans, ...adjs].forEach((x) =>
-    (x.vers || []).forEach((v) => {
-      if (!v.lines) v.lines = x.lines.map((l) => ({ ...l }));
-      if (v.reason == null) v.reason = x.reason || '';
-    }),
-  );
-  return {
-    budgets,
-    ledger,
-    resv,
-    transfers,
-    plans,
-    adjs,
-    adefs: [
-      { k: 'department', type: 'list', sys: true, ext: true, opts: [...new Set(COS.flatMap((c) => DEPTS[c]))] },
-      {
-        k: 'category',
-        type: 'list',
-        sys: true,
-        opts: ['Advertising', 'Cloud', 'Equipment', 'Logistics', 'Software', 'Training', 'Travel'],
-      },
-      { k: 'costType', type: 'list', sys: true, opts: ['OPEX', 'CAPEX'] },
-      { k: 'project', type: 'text', sys: true, opts: [] },
-      { k: 'region', type: 'list', opts: ['TH', 'SG'] },
-    ],
-    years: { 2025: 'CLOSED', 2026: 'OPEN', 2027: 'OPEN' },
-    done: [],
-  };
-}
-
 export default class BudgetApp extends React.Component {
-  state = seed();
+  state = { ...this.props.snapshot, done: [], busy: false };
+
+  /* ---------- talking to the database ---------- */
+
+  draft = null; // a Plan or Adjust draft with typing that is not saved yet
+  saving = Promise.resolve();
+
+  componentDidMount() {
+    document.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('beforeunload', this.onLeave);
+  }
+
+  componentWillUnmount() {
+    clearTimeout(this.timer);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    window.removeEventListener('beforeunload', this.onLeave);
+  }
+
+  onLeave = (e) => {
+    if (this.draft) e.preventDefault();
+  };
+
+  // Other people use the same data, so read it again when this tab comes back.
+  onVisibility = () => {
+    if (document.hidden) this.flush();
+    else if (!this.running) this.send('get_snapshot').then((r) => this.apply(r));
+  };
+
+  async send(fn, args) {
+    let r;
+    try {
+      r = await callDatabase(fn, args);
+    } catch {
+      r = { ok: false, code: 'OFFLINE', message: 'The server cannot be reached. Check your connection and try again.' };
+    }
+    return r;
+  }
+
+  apply(r, draft = this.draft) {
+    if (r.snapshot) this.setState((s) => mergeSnapshot(s, r.snapshot, draft));
+  }
+
+  // One change at a time: a second click while one is running does nothing.
+  async run(fn, args, after, failed) {
+    if (this.running) return;
+    this.running = true;
+    this.setState({ busy: true });
+    const closes = /^(submit|delete)_(plan|adjustment)$|^reset_/.test(fn);
+    if (closes) clearTimeout(this.timer); // these carry the latest lines, or throw them away
+    await this.saving;
+    const r = await this.send(fn, args);
+    this.running = false;
+    if (r.ok && closes) this.dropDraft();
+    else if (closes) this.flush();
+    this.apply(r);
+    this.setState({ busy: false, confirm: false });
+    if (r.ok) after(r.result);
+    else this.setState(failed ? failed(r) : { toast: r.message });
+  }
+
+  dropDraft() {
+    clearTimeout(this.timer);
+    this.draft = null;
+  }
+
+  // Called after every edit of a draft. It is saved after a short pause.
+  touch(kind, id, actor) {
+    this.draft = { kind, id, actor, rev: (this.draft?.rev || 0) + 1 };
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), 700);
+  }
+
+  flush() {
+    clearTimeout(this.timer);
+    const d = this.draft,
+      x = d && this.state[d.kind].find((k) => k.id === d.id);
+    if (!x || d.sent === d.rev) return;
+    d.sent = d.rev;
+    const plan = d.kind === 'plans',
+      args = { p_actor: d.actor, p_lines: x.lines, ...(plan ? { p_plan: x.id } : { p_adjustment: x.id, p_reason: x.reason }) };
+    this.saving = this.saving.then(async () => {
+      const r = await this.send(plan ? 'save_plan' : 'save_adjustment', args);
+      const now = r.snapshot?.[d.kind].find((k) => k.id === d.id),
+        gone = r.snapshot && !['DRAFT', 'RETURNED'].includes(now?.st);
+      if ((r.ok || gone) && this.draft === d) this.draft = null;
+      // What is on the screen stays, also typing that came after this save.
+      this.apply(r, this.draft || d);
+      if (!r.ok) this.setState({ toast: d.id + ' is not saved: ' + r.message });
+    });
+  }
+
+  /* ---------- balances and view model ---------- */
 
   bal(b, y, upto) {
     const s = { base: 0, tr: 0, res: 0, con: 0 };
@@ -461,7 +224,10 @@ export default class BudgetApp extends React.Component {
     if (!allow[scr]) scr = 'list';
     const me = role === 'manager' ? MGR.name : ME[role],
       bid = S.bid ?? p.budget ?? 'bgt_m0a7x4jp';
-    const go = (screen, o) =>
+    const act = (fn, args, after, failed) => this.run(fn, { p_actor: roleId, ...args }, after, failed),
+      errIn = (k) => (r) => ({ [k]: r.message });
+    const go = (screen, o) => {
+      this.flush();
       set({
         screen,
         toast: '',
@@ -481,8 +247,10 @@ export default class BudgetApp extends React.Component {
         vcL: '',
         vcR: '',
         vcAsk: false,
+        rsAsk: false,
         ...(o || {}),
       });
+    };
     const ev = (k) => (e) => set({ [k]: e.target.value });
     const isUsed = (id) => S.resv.some((r) => r.b === id);
     const nm = (id) => byId(id).name;
@@ -500,8 +268,6 @@ export default class BudgetApp extends React.Component {
     const EFF = { ALLOCATE: 1, ADJUST: 1, TRANSFER_IN: 1, TRANSFER_OUT: -1, RESERVE: -1, RELEASE: 1, CONSUME: 0 };
     const avc = (n) => (n < 0 ? '#A3231B' : '#15222D');
     const dash = (has, n) => (has ? fmt(n) : '–');
-    const led = (...es) => [...S.ledger, ...es.filter((e) => e.amt).map((e) => ({ at: NOW, by: me, ...e }))];
-
     if (scr === 'detail' && scoped && !owns(byId(bid))) scr = 'list';
     const coOf = (id) => byId(id).co,
       mine = (x) => MGR.cos.includes(x.co) && x.dept === MGR.dept,
@@ -559,7 +325,10 @@ export default class BudgetApp extends React.Component {
       ly = S.ly || '',
       lsrc = S.lsrc || '',
       lco = S.lco || '';
-    const hasBase = (b, yy) => this.bal(b.id, yy).base > 0;
+    const hasBase = (b, yy) => {
+      const v = this.bal(b.id, yy);
+      return v.base > 0 || v.tr !== 0; // money can also come only from transfers
+    };
     const inYear = (b, yy) =>
       hasBase(b, yy) || (S.years[yy] === 'OPEN' && (live(b, yy) || S.showEnded) && allY.some((n) => n < yy && hasBase(b, n)));
     const match = S.budgets.filter(
@@ -736,26 +505,28 @@ export default class BudgetApp extends React.Component {
       if (!F.editing && !F.amt) e.amt = 'Enter an amount';
       if (!F.owners.length) e.owner = 'Add at least one owner';
       if (Object.keys(e).length) return set({ fErr: e });
-      const id = F.editing || newId();
-      const nb = {
-        ...(F.editing ? byId(F.editing) : {}),
-        id,
-        co: F.co,
-        name: F.name.trim(),
-        gl: F.gl,
-        owners: F.owners,
-        attrs: F.attrs.map((a) => ({ k: a.k, v: a.v.trim() })),
-      };
-      go('detail', {
-        budgets: F.editing ? S.budgets.map((b) => (b.id === id ? nb : b)) : [...S.budgets, nb],
-        bid: id,
-        tab: F.editing ? 'info' : 'overview',
-        form: null,
-        ...(F.editing ? {} : { y: fY, ledger: led({ b: id, y: fY, t: 'ALLOCATE', amt: F.amt, ref: 'FY' + fY }) }),
-        toast: F.editing
-          ? nb.name + ' saved'
-          : nb.name + ' created in ' + nb.co + ' with ID ' + id + ' and ' + fmt(F.amt) + ' for ' + fY + '.',
-      });
+      const args = { p_name: F.name.trim(), p_company: F.co, p_gl: F.gl, p_owners: F.owners, p_attrs: F.attrs };
+      const failed = (r) => (r.code === 'NAME_TAKEN' ? { fErr: { name: r.message } } : { toast: r.message });
+      if (F.editing)
+        return act(
+          'update_budget',
+          { ...args, p_budget: F.editing },
+          ({ id }) => go('detail', { bid: id, tab: 'info', form: null, toast: args.p_name + ' saved' }),
+          failed,
+        );
+      act(
+        'create_budget',
+        { ...args, p_year: fY, p_amount: F.amt },
+        ({ id }) =>
+          go('detail', {
+            bid: id,
+            tab: 'overview',
+            form: null,
+            y: fY,
+            toast: args.p_name + ' created in ' + F.co + ' with ID ' + id + ' and ' + fmt(F.amt) + ' for ' + fY + '.',
+          }),
+        failed,
+      );
     };
     const ot = S.ot || 'person';
     const fSrc = F.src ?? gla(F.gl).src;
@@ -778,13 +549,9 @@ export default class BudgetApp extends React.Component {
         ? 'The new amount is below what is already reserved and consumed'
         : '';
     const saveAlloc = () =>
-      set({
-        ledger: led({ b: aId, y, t: as.base ? 'ADJUST' : 'ALLOCATE', amt: aDiff, ref: S.aReason || 'FY' + y }),
-        aOpen: false,
-        aAmt: null,
-        aReason: '',
-        toast: AB.name + ' ' + y + ' set to ' + fmt(aAmt),
-      });
+      act('set_budget_amount', { p_budget: aId, p_year: y, p_amount: aAmt, p_expected: as.base, p_reason: S.aReason || '' }, () =>
+        set({ aOpen: false, aAmt: null, aReason: '', toast: AB.name + ' ' + y + ' set to ' + fmt(aAmt) }),
+      );
 
     /* transfer */
     const T =
@@ -817,13 +584,15 @@ export default class BudgetApp extends React.Component {
         L = (k, v, w, c) => ({ k, v, w: w || 400, c: c || '#15222D' });
       const close = { openId: '', note: '', dErr: '' },
         note = S.note || '';
-      const fin = (what, o2) => set({ ...close, done: [{ id: o.id, what, note }, ...S.done], ...o2 });
+      const decide = (fn, args, what, toast) =>
+        act(fn, { ...args, p_note: note }, () => set({ ...close, done: [{ id: o.id, what, note }, ...S.done], toast }), errIn('dErr'));
+      const yOpen = S.years[o.y] === 'OPEN',
+        yInfo = o.y + ' is ' + S.years[o.y] + ', so this can no longer be approved. You can still reject it.';
       const base = { show: true, by: o.by + ' · ' + o.at, note, setNote: ev('note'), err: S.dErr || '', close: () => set(close) };
       const need = (fn) => () => (note.trim() ? fn() : set({ dErr: 'Enter a reason before rejecting' }));
       if (cur.type === 'over') {
         const s = this.bal(o.b, o.y),
-          after = s.av - o.over,
-          up = (x) => S.resv.map((r) => (r.id === o.id ? { ...r, ...x } : r));
+          after = s.av - o.over;
         dr = {
           ...base,
           kind: 'Over budget',
@@ -839,35 +608,38 @@ export default class BudgetApp extends React.Component {
             L('Awaiting approval', fmt(o.over), 600),
             L('Available after approval', fmt(after), 600, avc(after)),
           ],
-          info:
-            after >= 0
+          info: !yOpen
+            ? yInfo
+            : after >= 0
               ? 'There is now enough budget to approve this without overspending'
               : o.wait
                 ? 'Transfer requested. Waiting for it to be submitted and approved.'
                 : '',
           cta: after >= 0 ? 'Approve ' + fmt(o.over) : 'Approve ' + fmt(-after) + ' over budget',
-          off: false,
+          off: !yOpen,
           ok: () =>
-            fin('Approved ' + fmt(o.over) + ' over-budget request', {
-              ledger: led({ b: o.b, y: o.y, t: 'RESERVE', amt: o.over, ref: o.id }),
-              resv: up({ held: o.amt, over: 0, st: 'HELD', wait: false }),
-              toast: o.id + ' approved, full ' + fmt(o.amt) + ' held',
-            }),
-          canAsk: after < 0 && !o.wait,
-          ask: () => set({ ...close, resv: up({ wait: true }), toast: 'Accounting was asked to transfer into ' + nm(o.b) }),
+            decide(
+              'approve_over_budget',
+              { p_reservation: o.id },
+              'Approved ' + fmt(o.over) + ' over-budget request',
+              o.id + ' approved, full ' + fmt(o.amt) + ' held',
+            ),
+          canAsk: yOpen && after < 0 && !o.wait,
+          ask: () =>
+            act(
+              'request_transfer_for',
+              { p_reservation: o.id },
+              () => set({ ...close, toast: 'Accounting was asked to transfer into ' + nm(o.b) }),
+              errIn('dErr'),
+            ),
           rejectCta: 'Reject and release the ' + fmt(o.held) + ' held',
           no: need(() =>
-            fin('Rejected ' + fmt(o.over) + ' over-budget request', {
-              ledger: led({ b: o.b, y: o.y, t: 'RELEASE', amt: o.held, ref: o.id }),
-              resv: up({ held: 0, over: 0, st: 'RELEASED', wait: false }),
-              toast: o.id + ' rejected',
-            }),
+            decide('reject_over_budget', { p_reservation: o.id }, 'Rejected ' + fmt(o.over) + ' over-budget request', o.id + ' rejected'),
           ),
         };
       } else {
         const f = this.bal(o.from, o.y),
           t = this.bal(o.to, o.y),
-          up = (x) => S.transfers.map((r) => (r.id === o.id ? { ...r, st: x, dBy: me, dAt: NOW, dNote: note } : r)),
           short = f.av < o.amt;
         dr = {
           ...base,
@@ -882,21 +654,13 @@ export default class BudgetApp extends React.Component {
             L(nm(o.to) + ' now', fmt(t.av), 400, avc(t.av)),
             L(nm(o.to) + ' after approval', fmt(t.av + o.amt) + ' (' + signed(o.amt) + ')', 600, UP),
           ],
-          info: short ? 'The source no longer has enough available, so this cannot be approved' : '',
+          info: !yOpen ? yInfo : short ? 'The source no longer has enough available, so this cannot be approved' : '',
           cta: 'Approve transfer',
-          off: short,
+          off: short || !yOpen,
           canAsk: false,
           rejectCta: 'Reject',
-          ok: () =>
-            fin('Approved transfer of ' + fmt(o.amt), {
-              ledger: led(
-                { b: o.from, y: o.y, t: 'TRANSFER_OUT', amt: o.amt, ref: o.id },
-                { b: o.to, y: o.y, t: 'TRANSFER_IN', amt: o.amt, ref: o.id },
-              ),
-              transfers: up('APPROVED'),
-              toast: o.id + ' approved',
-            }),
-          no: need(() => fin('Rejected transfer of ' + fmt(o.amt), { transfers: up('REJECTED'), toast: o.id + ' rejected' })),
+          ok: () => decide('approve_transfer', { p_transfer: o.id }, 'Approved transfer of ' + fmt(o.amt), o.id + ' approved'),
+          no: need(() => decide('reject_transfer', { p_transfer: o.id }, 'Rejected transfer of ' + fmt(o.amt), o.id + ' rejected')),
         };
       }
     }
@@ -905,7 +669,12 @@ export default class BudgetApp extends React.Component {
     const outs = (yy) => S.resv.filter((r) => r.y === yy && (r.st === 'HELD' || r.st === 'PENDING_APPROVAL')),
       out = outs(y),
       ys = S.years[y];
-    const setYear = (v) => set({ years: { ...S.years, [y]: v }, confirm: false, ack: false, toast: y + ' is now ' + v });
+    const setYear = (v) =>
+      act('set_year_status', { p_year: y, p_status: v, p_ack: !!S.ack }, () => set({ ack: false, toast: y + ' is now ' + v }));
+    const release = (r) =>
+      act('release_reservation', { p_reservation: r.id }, ({ released }) =>
+        set({ sId: '', toast: r.id + ' released, ' + fmt(released) + ' returned to ' + nm(r.b) }),
+      );
     const heldSum = fmt(out.reduce((a, r) => a + r.held, 0));
     const fx = {
       title: ys === 'CLOSED' ? y + ' is CLOSED' : y + ': ' + ys + ' → ' + (ys === 'OPEN' ? 'CLOSING' : 'CLOSED'),
@@ -940,12 +709,7 @@ export default class BudgetApp extends React.Component {
         held: fmt(r.held),
         st: r.st,
         cls: STC[r.st],
-        rel: () =>
-          set({
-            ledger: led({ b: r.b, y: r.y, t: 'RELEASE', amt: r.held, ref: r.id }),
-            resv: S.resv.map((x) => (x.id === r.id ? { ...x, held: 0, over: 0, st: 'RELEASED', wait: false } : x)),
-            toast: r.id + ' released, ' + fmt(r.held) + ' returned to ' + nm(r.b),
-          }),
+        rel: () => release(r),
       })),
     };
 
@@ -1023,35 +787,22 @@ export default class BudgetApp extends React.Component {
       cta: uOver && !uBlock ? 'Reserve and request approval' : 'Reserve',
       go: () => {
         const ref = uRef.trim(),
-          dup = S.resv.find((r) => r.sys === uSys && r.ref === ref);
-        if (dup) return set({ toast: ref + ' was already sent as ' + dup.id + '. Nothing was reserved twice.' });
-        const id = 'RSV-' + (Math.max(...S.resv.map((r) => +r.id.slice(4))) + 1),
           b = uPick.b.id;
-        set({
-          resv: [
-            ...S.resv,
-            {
-              id,
-              b,
-              y,
-              amt: uAmt,
-              held: uHold,
-              over: uOver,
-              st: uOver ? 'PENDING_APPROVAL' : 'HELD',
-              at: NOW.slice(0, 10),
-              sys: uSys,
-              ref,
-              by: uWho,
-            },
-          ],
-          ledger: led({ b, y, t: 'RESERVE', amt: uHold, ref: id, by: uSys }),
-          uB: b,
-          uAmt: 0,
-          uRef: undefined,
-          toast: uOver
-            ? id + ' created: ' + fmt(uHold) + ' held, ' + fmt(uOver) + ' waiting for approval. View as Approver to decide it.'
-            : id + ' created: ' + fmt(uHold) + ' held',
-        });
+        act(
+          'reserve_budget',
+          { p_requester: uWho, p_budget: b, p_year: y, p_amount: uAmt, p_source_system: uSys, p_source_ref: ref },
+          ({ id, held, over, duplicate }) =>
+            duplicate
+              ? set({ toast: ref + ' was already sent as ' + id + '. Nothing was reserved twice.' })
+              : set({
+                  uB: b,
+                  uAmt: 0,
+                  uRef: undefined,
+                  toast: over
+                    ? id + ' created: ' + fmt(held) + ' held, ' + fmt(over) + ' waiting for approval. View as Approver to decide it.'
+                    : id + ' created: ' + fmt(held) + ' held',
+                }),
+        );
       },
       rows: S.resv
         .filter((r) => r.by === uWho && r.y === y)
@@ -1070,13 +821,7 @@ export default class BudgetApp extends React.Component {
           canR: r.st === 'HELD' || r.st === 'PENDING_APPROVAL',
           bg: sR && sR.id === r.id ? '#E2ECF6' : '#FFFFFF',
           settle: () => set({ sId: r.id, sAmt: undefined, toast: '' }),
-          rel: () =>
-            set({
-              ledger: led({ b: r.b, y: r.y, t: 'RELEASE', amt: r.held, ref: r.id, by: r.sys }),
-              resv: S.resv.map((x) => (x.id === r.id ? { ...x, held: 0, over: 0, st: 'RELEASED', wait: false } : x)),
-              sId: '',
-              toast: r.id + ' released, ' + fmt(r.held) + ' returned to ' + nm(r.b),
-            }),
+          rel: () => release(r),
         })),
       sOn: !!sR,
       sId: sR ? sR.id : '',
@@ -1094,15 +839,9 @@ export default class BudgetApp extends React.Component {
             : 'Enter the actual amount',
       sc: sBad ? '#A3231B' : '#44515B',
       sGo: () =>
-        set({
-          ledger: led(
-            { b: sR.b, y: sR.y, t: 'CONSUME', amt: sAmt, ref: sR.id, by: 'ERP Adapter' },
-            { b: sR.b, y: sR.y, t: 'RELEASE', amt: sR.held - sAmt, ref: sR.id, by: 'ERP Adapter' },
-          ),
-          resv: S.resv.map((x) => (x.id === sR.id ? { ...x, act: sAmt, st: 'SETTLED' } : x)),
-          sId: '',
-          toast: sR.id + ' settled at ' + fmt(sAmt) + (sR.held > sAmt ? ', ' + fmt(sR.held - sAmt) + ' released' : ''),
-        }),
+        act('settle_reservation', { p_reservation: sR.id, p_actual: sAmt }, ({ id, actual, released }) =>
+          set({ sId: '', toast: id + ' settled at ' + fmt(actual) + (released ? ', ' + fmt(released) + ' released' : '') }),
+        ),
     };
     us.noRows = !us.rows.length;
 
@@ -1199,51 +938,47 @@ export default class BudgetApp extends React.Component {
       use:
         hT !== 'use'
           ? []
-          : hUse
-              .slice(0, hn)
-              .map(({ e, r }) => ({
-                at: e.at,
-                ev: EV[e.t],
-                cls: LTC[e.t],
-                name: nm(e.b),
-                co: coOf(e.b),
-                y: String(e.y),
-                id: e.ref,
-                ref: r.sys + ' ' + r.ref,
-                who: r.by,
-                by: e.by,
-                amt: EFF[e.t] ? signed(EFF[e.t] * e.amt) : fmt(e.amt),
-                ac: EFF[e.t] ? chg(EFF[e.t]) : '#15222D',
-                open: () => go('detail', { bid: e.b, y: e.y, tab: 'reservations' }),
-                pick: () => set({ hq: e.ref, he: '', hn: 15 }),
-              })),
+          : hUse.slice(0, hn).map(({ e, r }) => ({
+              at: e.at,
+              ev: EV[e.t],
+              cls: LTC[e.t],
+              name: nm(e.b),
+              co: coOf(e.b),
+              y: String(e.y),
+              id: e.ref,
+              ref: r.sys + ' ' + r.ref,
+              who: r.by,
+              by: e.by,
+              amt: EFF[e.t] ? signed(EFF[e.t] * e.amt) : fmt(e.amt),
+              ac: EFF[e.t] ? chg(EFF[e.t]) : '#15222D',
+              open: () => go('detail', { bid: e.b, y: e.y, tab: 'reservations' }),
+              pick: () => set({ hq: e.ref, he: '', hn: 15 }),
+            })),
       tr:
         hT !== 'transfer'
           ? []
-          : hTr
-              .slice(0, hn)
-              .map((t) => ({
-                id: t.id,
-                at: t.at,
-                outA: fmt(-t.amt),
-                inA: signed(t.amt),
-                outC: t.st === 'APPROVED' ? DOWN : FLAT,
-                inC: t.st === 'APPROVED' ? UP : FLAT,
-                moved: t.st === 'APPROVED',
-                fromN: nm(t.from),
-                fromC: coOf(t.from),
-                toN: nm(t.to),
-                toC: coOf(t.to),
-                y: String(t.y),
-                amt: fmt(t.amt),
-                reason: t.reason,
-                by: t.by,
-                st: t.st,
-                cls: STC[t.st],
-                dBy: t.dBy ? 'by ' + t.dBy : '',
-                dAt: t.dAt || '',
-                dNote: t.dNote || '',
-              })),
+          : hTr.slice(0, hn).map((t) => ({
+              id: t.id,
+              at: t.at,
+              outA: fmt(-t.amt),
+              inA: signed(t.amt),
+              outC: t.st === 'APPROVED' ? DOWN : FLAT,
+              inC: t.st === 'APPROVED' ? UP : FLAT,
+              moved: t.st === 'APPROVED',
+              fromN: nm(t.from),
+              fromC: coOf(t.from),
+              toN: nm(t.to),
+              toC: coOf(t.to),
+              y: String(t.y),
+              amt: fmt(t.amt),
+              reason: t.reason,
+              by: t.by,
+              st: t.st,
+              cls: STC[t.st],
+              dBy: t.dBy ? 'by ' + t.dBy : '',
+              dAt: t.dAt || '',
+              dNote: t.dNote || '',
+            })),
       empty: !hLen,
       count: 'Showing ' + Math.min(hn, hLen) + ' of ' + hLen,
       more: hLen > hn,
@@ -1380,16 +1115,17 @@ export default class BudgetApp extends React.Component {
       cta: S.confirm ? 'Confirm ' + PT + ' budget of ' + fmt(pNew) + ' THB' : 'Review and confirm',
       go: () => {
         if (!S.confirm) return set({ confirm: true });
-        const ended = pEnd.map((r) => r.b.id);
-        go('fiscal', {
-          y: PT,
-          years: { ...S.years, [PT]: S.years[PT] || 'OPEN' },
-          ledger: led(...pGo.map((r) => ({ b: r.b.id, y: PT, t: 'ALLOCATE', amt: r.amt, ref: 'FY' + PT }))),
-          budgets: S.budgets.map((b) => (ended.includes(b.id) ? { ...b, last: PV } : b)),
-          prep: { ...drafts, [PT]: {} },
-          prepY: undefined,
-          toast: PT + ' is ready: ' + cnt(pGo.length) + ' set' + (ended.length ? ', ' + ended.length + ' ending after ' + PV : ''),
-        });
+        act(
+          'prepare_year',
+          { p_year: PT, p_amounts: Object.fromEntries(pGo.map((r) => [r.b.id, r.amt])), p_end: pEnd.map((r) => r.b.id) },
+          ({ set: done, ended }) =>
+            go('fiscal', {
+              y: PT,
+              prep: { ...drafts, [PT]: {} },
+              prepY: undefined,
+              toast: PT + ' is ready: ' + cnt(done) + ' set' + (ended ? ', ' + ended + ' ending after ' + PV : ''),
+            }),
+        );
       },
     };
 
@@ -1403,7 +1139,10 @@ export default class BudgetApp extends React.Component {
         : role === 'accounting' && PL.st === 'SUBMITTED'
           ? 'review'
           : 'view';
-    const upP = (o) => set({ plans: S.plans.map((x) => (x.id === PL.id ? { ...x, ...o } : x)), plErr: '', confirm: false, toast: '' }),
+    const upP = (o) => {
+        set({ plans: S.plans.map((x) => (x.id === PL.id ? { ...x, ...o } : x)), plErr: '', confirm: false, toast: '' });
+        if (plMode === 'edit') this.touch('plans', PL.id, roleId);
+      },
       upL = (lid, o) => upP({ lines: PL.lines.map((l) => (l.id === lid ? { ...l, ...o } : l)) });
     const real = (id) => S.budgets.find((b) => b.id === id),
       openPl = (yy) =>
@@ -1537,26 +1276,18 @@ export default class BudgetApp extends React.Component {
               : 'Nothing to copy from ' + (nY - 1) + '.') + (nLeft ? ' Left out: ' + nLeft + ' already set or in another open plan.' : ''),
       nOff: nBad || (nM === 'last' && !nCopy.length),
       create: () => {
-        const id = 'PLN-' + String(Math.max(0, ...S.plans.map((x) => +x.id.slice(4))) + 1).padStart(3, '0');
-        go('plan', {
-          plId: id,
-          plans: [
-            ...S.plans,
-            {
-              id,
-              y: nY,
-              co: npCo,
-              dept: MGR.dept,
-              by: me,
-              st: 'DRAFT',
-              at: '',
-              lines:
-                nM === 'blank'
-                  ? [{ id: 1, name: '', cat: '', cost: 'OPEX', amt: 0, reason: '' }]
-                  : nCopy.map((b, i) => ({ id: i + 1, b: b.id, amt: start(b, nY, nA), reason: '' })),
-            },
-          ],
-        });
+        act(
+          'create_plan',
+          {
+            p_company: npCo,
+            p_year: nY,
+            p_lines:
+              nM === 'blank'
+                ? [{ id: 1, name: '', cat: '', cost: 'OPEX', amt: 0, reason: '' }]
+                : nCopy.map((b, i) => ({ id: i + 1, b: b.id, amt: start(b, nY, nA), reason: '' })),
+          },
+          ({ id }) => go('plan', { plId: id }),
+        );
       },
       back: () => go('plan', { plId: '' }),
       id: PL ? PL.id : '',
@@ -1665,31 +1396,19 @@ export default class BudgetApp extends React.Component {
       submit: () => {
         if (!LN.length) return set({ plErr: 'Add at least one budget' });
         if (plBad) return set({ plTry: true, plErr: items(plBad) + ' to fix before sending' });
-        go('plan', {
-          plId: '',
-          plTry: false,
-          plans: S.plans.map((x) =>
-            x.id === PL.id
-              ? {
-                  ...x,
-                  st: 'SUBMITTED',
-                  at: NOW.slice(0, 10),
-                  note: '',
-                  dBy: '',
-                  dAt: '',
-                  lines: x.lines.map(({ ok, appr, ...l }) => l),
-                  vers: addVer(
-                    x,
-                    x.lines.map(({ ok, appr, ...l }) => l),
-                    me,
-                  ),
-                }
-              : x,
-          ),
-          toast: PL.id + ' v' + ((PL.vers || []).length + 1) + ' sent to Accounting: ' + items(LN.length) + ', ' + fmt(reqT) + ' THB',
-        });
+        act(
+          'submit_plan',
+          { p_plan: PL.id, p_lines: PL.lines },
+          ({ id, version }) =>
+            go('plan', {
+              plId: '',
+              plTry: false,
+              toast: id + ' v' + version + ' sent to Accounting: ' + items(LN.length) + ', ' + fmt(reqT) + ' THB',
+            }),
+          errIn('plErr'),
+        );
       },
-      del: () => go('plan', { plId: '', plans: S.plans.filter((x) => x.id !== PL.id), toast: PL.id + ' deleted' }),
+      del: () => act('delete_plan', { p_plan: PL.id }, () => go('plan', { plId: '', toast: PL.id + ' deleted' }), errIn('plErr')),
       canDel: !!PL && PL.st === 'DRAFT',
       note: S.plNote || '',
       setNote: ev('plNote'),
@@ -1709,70 +1428,33 @@ export default class BudgetApp extends React.Component {
       ret: () => {
         const n = (S.plNote || '').trim();
         if (!n) return set({ plErr: 'Write what the manager should change' });
-        go('plan', {
-          plId: '',
-          plTry: false,
-          plans: S.plans.map((x) =>
-            x.id === PL.id
-              ? { ...x, st: 'RETURNED', note: n, dBy: me, dAt: NOW, vers: endVer(x, { st: 'RETURNED', dBy: me, dAt: NOW, note: n }) }
-              : x,
-          ),
-          toast: PL.id + ' returned to ' + PL.by,
-        });
+        act(
+          'return_plan',
+          { p_plan: PL.id, p_note: n },
+          () => go('plan', { plId: '', plTry: false, toast: PL.id + ' returned to ' + PL.by }),
+          errIn('plErr'),
+        );
       },
       approve: () => {
         if (plBad) return set({ plTry: true, plErr: items(plBad) + ' to fix before approving', confirm: false });
         if (rejN && !(S.plNote || '').trim()) return set({ plErr: 'Write a comment to explain the rejected items', confirm: false });
         if (!S.confirm) return set({ confirm: true, plErr: '' });
-        const made = [],
-          ents = [],
-          lines = LN.map(({ l, b, cur }) => {
-            if (!okL(l)) return { ...l, ok: false };
-            let id = l.b;
-            if (!b) {
-              id = newId();
-              made.push({
-                id,
-                co: PL.co,
-                name: l.name.trim(),
-                gl: l.gl,
-                owners: [{ t: 'department', n: dn(PL.dept, PL.co) }],
-                attrs: defs(PL.dept, l.cat, l.cost, ''),
-              });
-            }
-            ents.push({ b: id, y: PL.y, t: cur ? 'ADJUST' : 'ALLOCATE', amt: apA(l) - cur, ref: PL.id });
-            return { ...l, b: id, ok: true, appr: apA(l), wasNew: !b };
-          });
-        go('plan', {
-          plId: '',
-          plTry: false,
-          budgets: [...S.budgets, ...made],
-          ledger: led(...ents),
-          years: { ...S.years, [PL.y]: S.years[PL.y] || 'OPEN' },
-          plans: S.plans.map((x) =>
-            x.id === PL.id
-              ? {
-                  ...x,
-                  lines,
-                  st: 'APPROVED',
-                  note: (S.plNote || '').trim(),
-                  dBy: me,
-                  dAt: NOW,
-                  vers: endVer(x, { st: 'APPROVED', dBy: me, dAt: NOW, note: (S.plNote || '').trim() }),
-                }
-              : x,
-          ),
-          toast:
-            PL.id +
-            ' approved: ' +
-            made.length +
-            ' created, ' +
-            (ents.length - made.length) +
-            ' existing updated, ' +
-            fmt(apT) +
-            ' THB for ' +
-            PL.y,
-        });
+        act(
+          'approve_plan',
+          {
+            p_plan: PL.id,
+            p_version: PL.vers.length,
+            p_lines: PL.lines.map(({ id, ok, appr, src, gl }) => ({ id, ok, appr, src, gl })),
+            p_note: S.plNote || '',
+          },
+          ({ created, updated, total }) =>
+            go('plan', {
+              plId: '',
+              plTry: false,
+              toast: PL.id + ' approved: ' + created + ' created, ' + updated + ' existing updated, ' + fmt(total) + ' THB for ' + PL.y,
+            }),
+          errIn('plErr'),
+        );
       },
     };
 
@@ -1786,8 +1468,10 @@ export default class BudgetApp extends React.Component {
         : role === 'accounting' && AJ.st === 'SUBMITTED'
           ? 'review'
           : 'view';
-    const adPut = (o) => set({ adjs: S.adjs.map((x) => (x.id === AJ.id ? { ...x, ...o } : x)), adErr: '', confirm: false, toast: '' }),
-      adEnd = (id, o, toast) => go('adjust', { adId: '', adjs: S.adjs.map((x) => (x.id === id ? { ...x, ...o } : x)), toast });
+    const adPut = (o) => {
+      set({ adjs: S.adjs.map((x) => (x.id === AJ.id ? { ...x, ...o } : x)), adErr: '', confirm: false, toast: '' });
+      if (adMode === 'edit') this.touch('adjs', AJ.id, roleId);
+    };
     const adOne = (n) => n + (n === 1 ? ' budget' : ' budgets'),
       adDelta = (l, yy) => l.done ?? l.amt - (l.from ?? this.bal(l.b, yy).al);
     const adRows = !AJ
@@ -1804,7 +1488,7 @@ export default class BudgetApp extends React.Component {
                 ? S.adjs.find((x) => x.id !== AJ.id && x.y === AJ.y && x.st === 'SUBMITTED' && x.lines.some((k) => k.b === b.id))
                 : null;
           const ok = !l || l.ok !== false,
-            req = l && adMode !== 'edit' ? l.amt - l.from : 0,
+            req = l && adMode !== 'edit' ? l.amt - (l.from ?? v.al) : 0,
             to = !l ? v.al : adMode === 'edit' ? l.amt : (l.appr ?? v.al + req),
             d = adMode === 'view' ? (AJ.st === 'APPROVED' ? l.done || 0 : req) : ok ? to - v.al : 0;
           return {
@@ -1870,11 +1554,7 @@ export default class BudgetApp extends React.Component {
       nY: String(S.adY ?? 2026),
       setNY: ev('adY'),
       create: () => {
-        const id = 'ADJ-' + String(Math.max(0, ...S.adjs.map((x) => +x.id.slice(4))) + 1).padStart(3, '0');
-        go('adjust', {
-          adId: id,
-          adjs: [...S.adjs, { id, y: Number(S.adY ?? 2026), co: adCo, dept: MGR.dept, by: me, st: 'DRAFT', at: '', reason: '', lines: [] }],
-        });
+        act('create_adjustment', { p_company: adCo, p_year: Number(S.adY ?? 2026) }, ({ id }) => go('adjust', { adId: id }));
       },
       rows: adAll
         .slice()
@@ -1924,7 +1604,7 @@ export default class BudgetApp extends React.Component {
           vn: since(
             AJ,
             (k) => k.b === r.b.id,
-            (k) => k.amt - k.from,
+            (k) => k.amt - (k.from ?? this.bal(k.b, AJ.y).al),
             signed,
           ),
           name: r.b.name,
@@ -2006,21 +1686,19 @@ export default class BudgetApp extends React.Component {
                 ? 'Some budgets are already in another request'
                 : '';
         if (e) return set({ adErr: e });
-        const sent = adCh.map((r) => ({ b: r.b.id, from: r.v.al, amt: r.l.amt, note: r.l.note }));
-        adEnd(
-          AJ.id,
-          { st: 'SUBMITTED', at: NOW.slice(0, 10), dBy: '', dAt: '', dNote: '', lines: sent, vers: addVer(AJ, sent, me, AJ.reason) },
-          AJ.id +
-            ' v' +
-            ((AJ.vers || []).length + 1) +
-            ' sent to Accounting: ' +
-            adOne(adCh.length) +
-            ', net ' +
-            signed(adUp + adDn) +
-            ' THB',
+        act(
+          'submit_adjustment',
+          { p_adjustment: AJ.id, p_lines: AJ.lines, p_reason: AJ.reason },
+          ({ id, version }) =>
+            go('adjust', {
+              adId: '',
+              toast: id + ' v' + version + ' sent to Accounting: ' + adOne(adCh.length) + ', net ' + signed(adUp + adDn) + ' THB',
+            }),
+          errIn('adErr'),
         );
       },
-      del: () => go('adjust', { adId: '', adjs: S.adjs.filter((x) => x.id !== AJ.id), toast: AJ.id + ' deleted' }),
+      del: () =>
+        act('delete_adjustment', { p_adjustment: AJ.id }, () => go('adjust', { adId: '', toast: AJ.id + ' deleted' }), errIn('adErr')),
       note: S.adNote || '',
       setNote: ev('adNote'),
       noOk: !AJ || adRej === adRows.length || S.years[AJ.y] !== 'OPEN',
@@ -2030,41 +1708,29 @@ export default class BudgetApp extends React.Component {
       ret: () => {
         const n = (S.adNote || '').trim();
         if (!n) return set({ adErr: 'Write what the manager should change' });
-        adEnd(
-          AJ.id,
-          {
-            st: 'RETURNED',
-            dBy: me,
-            dAt: NOW,
-            dNote: n,
-            vers: endVer(AJ, { st: 'RETURNED', dBy: me, dAt: NOW, note: n }),
-            lines: AJ.lines.map((l) => ({ b: l.b, amt: l.amt, note: l.note })),
-          },
-          AJ.id + ' returned to ' + AJ.by,
+        act(
+          'return_adjustment',
+          { p_adjustment: AJ.id, p_note: n },
+          () => go('adjust', { adId: '', toast: AJ.id + ' returned to ' + AJ.by }),
+          errIn('adErr'),
         );
       },
       approve: () => {
         if (adBad) return set({ adErr: adOne(adBad) + ' to fix before applying', confirm: false });
         if (adRej && !(S.adNote || '').trim()) return set({ adErr: 'Write a comment to explain the rejected budgets', confirm: false });
         if (!S.confirm) return set({ confirm: true, adErr: '' });
-        go('adjust', {
-          adId: '',
-          ledger: led(...adCh.map((r) => ({ b: r.b.id, y: AJ.y, t: 'ADJUST', amt: r.d, ref: AJ.id }))),
-          adjs: S.adjs.map((x) =>
-            x.id === AJ.id
-              ? {
-                  ...x,
-                  st: 'APPROVED',
-                  dBy: me,
-                  dAt: NOW,
-                  dNote: (S.adNote || '').trim(),
-                  vers: endVer(x, { st: 'APPROVED', dBy: me, dAt: NOW, note: (S.adNote || '').trim() }),
-                  lines: adRows.map((r) => ({ ...r.l, ok: r.ok, done: r.d })),
-                }
-              : x,
-          ),
-          toast: AJ.id + ' applied: ' + adOne(adCh.length) + ' changed, net ' + signed(adUp + adDn) + ' THB',
-        });
+        act(
+          'approve_adjustment',
+          {
+            p_adjustment: AJ.id,
+            p_version: AJ.vers.length,
+            p_lines: AJ.lines.map(({ b, ok, appr }) => ({ b, ok, appr })),
+            p_note: S.adNote || '',
+          },
+          ({ id, changed, net }) =>
+            go('adjust', { adId: '', toast: id + ' applied: ' + adOne(changed) + ' changed, net ' + signed(net) + ' THB' }),
+          errIn('adErr'),
+        );
       },
     };
 
@@ -2175,6 +1841,7 @@ export default class BudgetApp extends React.Component {
           vcR: '',
           toast: VO.id + ': draft replaced with ' + vL.t,
         });
+        this.touch(vIsPlan ? 'plans' : 'adjs', VO.id, roleId);
       },
     };
 
@@ -2234,22 +1901,25 @@ export default class BudgetApp extends React.Component {
       off: !S.atD,
       canRm: !!atO && !atO.sys,
       rmOff: atUsed > 0,
-      rm: () => set({ adefs: S.adefs.filter((d) => d.k !== atK), atK: 'category', atD: null, atErr: '', toast: atK + ' removed' }),
+      rm: () =>
+        act(
+          'remove_attribute',
+          { p_key: atK },
+          () => set({ atK: 'category', atD: null, atErr: '', toast: atK + ' removed' }),
+          errIn('atErr'),
+        ),
       save: () => {
         const k = D.k.trim();
         if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(k)) return set({ atErr: 'Name: start with a letter, then letters, numbers or underscores' });
         if (S.adefs.some((d) => d !== atO && d.k.toLowerCase() === k.toLowerCase()))
           return set({ atErr: 'An attribute with this name already exists' });
         if (D.type === 'list' && !D.opts.length) return set({ atErr: 'Add at least one option' });
-        const nd = { ...D, k, opts: D.type === 'list' ? D.opts : [] };
-        set({
-          adefs: atO ? S.adefs.map((d) => (d === atO ? nd : d)) : [...S.adefs, nd],
-          atK: k,
-          atD: null,
-          atN: '',
-          atErr: '',
-          toast: k + ' saved. It now appears on the budget form.',
-        });
+        act(
+          'save_attribute',
+          { p_key: atO ? atO.k : null, p_definition: { k, type: D.type, opts: D.type === 'list' ? D.opts : [] } },
+          ({ key }) => set({ atK: key, atD: null, atN: '', atErr: '', toast: key + ' saved. It now appears on the budget form.' }),
+          errIn('atErr'),
+        );
       },
     };
 
@@ -2306,6 +1976,27 @@ export default class BudgetApp extends React.Component {
         go(r === 'approver' ? 'approval' : r.startsWith('manager') ? 'plan' : 'list', { role: r, tf: null, plId: '', adId: '' });
       },
       setY: (e) => set({ y: e.target.value, aAmt: null, confirm: false, ack: false }),
+      busy: S.busy,
+      reset: {
+        ask: !!S.rsAsk,
+        no: () => set({ rsAsk: false }),
+        go: () =>
+          S.rsAsk
+            ? act('reset_sample_data', {}, () =>
+                go('list', {
+                  rsAsk: false,
+                  done: [],
+                  prep: undefined,
+                  form: null,
+                  tf: null,
+                  sId: '',
+                  plId: '',
+                  adId: '',
+                  toast: 'Sample data was reset',
+                }),
+              )
+            : set({ rsAsk: true }),
+      },
       toast: S.toast || '',
       clearToast: () => set({ toast: '' }),
       goList: () => go('list'),
@@ -2340,10 +2031,9 @@ export default class BudgetApp extends React.Component {
         lifeOff: !B.last && laterSet.length > 0,
         lifeCta: B.last ? 'Continue this budget' : 'End after 2026',
         lifeGo: () =>
-          set({
-            budgets: S.budgets.map((b) => (b.id === B.id ? { ...b, last: b.last ? null : 2026 } : b)),
-            toast: B.last ? B.name + ' continues again' : B.name + ' will end after 2026',
-          }),
+          act('set_budget_end', { p_budget: B.id, p_last: B.last ? null : 2026 }, () =>
+            set({ toast: B.last ? B.name + ' continues again' : B.name + ' will end after 2026' }),
+          ),
         isAcc: role === 'accounting',
         used: isUsed(B.id),
         lockNote: role === 'accounting' && isUsed(B.id),
@@ -2528,15 +2218,12 @@ export default class BudgetApp extends React.Component {
         err: tErr,
         off: !!tErr || !T.from || !T.to || !T.amt || !T.reason.trim(),
         send: () => {
-          const id = 'TRF-0' + (12 + S.transfers.length);
-          set({
-            transfers: [
-              { id, from: T.from, to: T.to, y: ty, amt: T.amt, reason: T.reason, by: me, at: NOW.slice(0, 10), st: 'PENDING_APPROVAL' },
-              ...S.transfers,
-            ],
-            tf: { y: ty, co: tCo, from: '', to: '', amt: 0, reason: '' },
-            toast: id + ' sent for approval. The money moves once it is approved.',
-          });
+          act('create_transfer', { p_from: T.from, p_to: T.to, p_year: ty, p_amount: T.amt, p_reason: T.reason }, ({ id }) =>
+            set({
+              tf: { y: ty, co: tCo, from: '', to: '', amt: 0, reason: '' },
+              toast: id + ' sent for approval. The money moves once it is approved.',
+            }),
+          );
         },
       },
       transfers: tShow.map((t) => ({

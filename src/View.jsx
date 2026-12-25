@@ -5,6 +5,7 @@ export default function View({ v }) {
   return (
     <div
       className="bs"
+      aria-busy={v.busy}
       style={{
         position: 'relative',
         display: 'flex',
@@ -117,6 +118,17 @@ export default function View({ v }) {
               <div style={{ fontSize: '12.5px', color: '#44515B' }}>{v.roleLabel}</div>
             </div>
           </div>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 16px', fontSize: '13px', color: '#44515B' }}>
+          <span>Public demo with sample data. Everyone who opens this page shares it and can change it.</span>
+          <button className="l" style={{ padding: '4px 0' }} onClick={v.reset.go}>
+            {v.reset.ask ? 'Yes, undo all changes for everyone' : 'Reset sample data'}
+          </button>
+          {v.reset.ask ? (
+            <button className="l" style={{ padding: '4px 0' }} onClick={v.reset.no}>
+              Cancel
+            </button>
+          ) : null}
         </div>
         {v.toast ? (
           <div
