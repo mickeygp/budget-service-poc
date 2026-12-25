@@ -31,7 +31,7 @@ Error codes: `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `NAME_TAKEN`, `LOCKED` (field 
 | Function | Returns |
 |---|---|
 | `get_snapshot()` | `{budgets, ledger, resv, transfers, plans, adjs, adefs, years}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
-| `reset_sample_data()` | `{}`. No actor. |
+| `reset_sample_data()` | `{}`. No actor. Waits for running changes; `require_role` holds the shared side of that lock. |
 
 Owners are `[{t: 'person'|'department'|'company', n}]`, attributes `[{k, v}]`, a G/L account is `Company A|D365BC:10100`, a department is `MKT, Company A`.
 

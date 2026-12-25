@@ -223,8 +223,8 @@ create table adjustment_versions (
 
 create function forbid_change() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
-  if tg_op = 'TRUNCATE' and current_setting('app.resetting', true) = 'on' then
-    return null;
+  if tg_op = 'DELETE' and current_setting('app.resetting', true) = 'on' then
+    return old;
   end if;
   raise exception '% is append-only', tg_table_name using detail = 'IMMUTABLE';
 end $$;
@@ -235,6 +235,9 @@ create trigger ledger_no_truncate before truncate on ledger_entries for each sta
 -- A sent version never changes. Its decision is written once.
 create function protect_version() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
+  if tg_op = 'DELETE' and current_setting('app.resetting', true) = 'on' then
+    return old;
+  end if;
   if tg_op = 'DELETE' or old.status <> 'SUBMITTED'
     or (to_jsonb(new) - array['status', 'decided_by', 'decided_at', 'note'])
        is distinct from (to_jsonb(old) - array['status', 'decided_by', 'decided_at', 'note']) then
@@ -255,9 +258,11 @@ begin
 end $$;
 
 create function require_role(p_actor text, variadic p_roles text[]) returns actors
-language plpgsql stable set search_path = public, pg_temp as $$
+language plpgsql set search_path = public, pg_temp as $$
 declare a actors;
 begin
+  -- Changes share this lock and reset_sample_data() takes it alone, so a reset never runs in the middle of a change.
+  perform pg_advisory_xact_lock_shared(hashtextextended('reset', 0));
   select * into a from actors where id = p_actor;
   if a.id is null or not a.role = any (p_roles) then
     perform fail('FORBIDDEN', 'This role cannot do that');

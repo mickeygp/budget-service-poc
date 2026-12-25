@@ -16,7 +16,7 @@ const rpc = async (fn, args) => {
 const reserve = (ref, amount) =>
   rpc('reserve_budget', {
     p_actor: 'accounting',
-    p_requester: 'Somchai Wong',
+    p_requester: 'Pakorn Wattanakul',
     p_budget: EVENT,
     p_year: 2026,
     p_amount: amount,
@@ -53,4 +53,14 @@ test.skipIf(!local || !publicKey)('the public key reaches nothing', async () => 
   const anon = createClient(url, publicKey, { auth: { persistSession: false } });
   expect((await anon.rpc('get_snapshot')).error).toBeTruthy();
   expect((await anon.from('budgets').select()).error).toBeTruthy();
+});
+
+test.skipIf(!local)('resets, changes and page loads at once never fail or show empty data', async () => {
+  await rpc('reset_sample_data');
+  const jobs = Array.from({ length: 60 }, (_, i) =>
+    i % 6 === 0 ? rpc('reset_sample_data') : i % 2 ? rpc('get_snapshot') : reserve('MIX-' + i, 100),
+  );
+  const all = await Promise.all(jobs);
+  for (const s of all.filter((r) => r.budgets)) expect([s.budgets.length > 10, s.ledger.length > 20]).toEqual([true, true]);
+  await rpc('reset_sample_data');
 });

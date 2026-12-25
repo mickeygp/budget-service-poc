@@ -209,10 +209,28 @@ declare
   s jsonb := sample_data();
   x jsonb;
 begin
+  perform pg_advisory_xact_lock(hashtextextended('reset', 0));
   perform set_config('app.resetting', 'on', true);
-  truncate companies, departments, people, gl_accounts, actors, actor_scopes, fiscal_years, attribute_definitions, budgets,
-    budget_owners, budget_attributes, ledger_entries, reservations, transfers, plans, plan_versions, adjustments, adjustment_versions
-    restart identity;
+  -- Not truncate: someone who opens the page during a reset must see the old data, not empty tables.
+  -- "where true" because Supabase refuses a delete without a condition.
+  delete from adjustment_versions where true;
+  delete from adjustments where true;
+  delete from plan_versions where true;
+  delete from plans where true;
+  delete from transfers where true;
+  delete from reservations where true;
+  delete from ledger_entries where true;
+  delete from budget_attributes where true;
+  delete from budget_owners where true;
+  delete from budgets where true;
+  delete from attribute_definitions where true;
+  delete from fiscal_years where true;
+  delete from actor_scopes where true;
+  delete from actors where true;
+  delete from gl_accounts where true;
+  delete from people where true;
+  delete from departments where true;
+  delete from companies where true;
   perform set_config('app.resetting', 'off', true);
 
   insert into companies (id, name) select v ->> 'id', v ->> 'name' from jsonb_array_elements(s -> 'companies') with ordinality t (v, i) order by i;
