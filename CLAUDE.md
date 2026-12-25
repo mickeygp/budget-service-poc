@@ -11,14 +11,15 @@
 
 ## 1. สถานะปัจจุบัน
 
-- Repo นี้เป็น **POC ฝั่ง frontend อย่างเดียว** ใช้ข้อมูลตัวอย่าง ไม่มี backend, database, sign-in หรือ API และข้อมูล reset เมื่อ refresh
+- Repo นี้เป็น **POC** ใช้ข้อมูลตัวอย่าง ข้อมูลอยู่ใน Postgres และ business rule อยู่ใน database function ยังไม่มี API สำหรับ consumer system
+- **ไม่มี sign-in [ยืนยัน]:** ใครเปิดหน้าได้ก็แก้ข้อมูลได้ จึงใช้เฉพาะข้อมูลตัวอย่าง และมีปุ่ม Reset sample data ที่ reset ให้ทุกคน
 - Production: https://budget-service-poc.vercel.app
 - GitHub: `mickeygp/budget-service-poc` (**public**) branch `main` เชื่อมกับ Vercel project `budget-service-poc` ใน team `mickeygps-projects` แผน Hobby
 - Push เข้า `main` = deploy production ดังนั้นห้าม push โดยไม่ได้รับอนุญาต
 - ห้ามใส่ข้อมูลงบจริง, secret หรือชื่อลูกค้าใน repo นี้
 - "View as" เป็นแค่การจำลอง role ไม่ใช่ access control
 - ต้นแบบเดิมเป็น design canvas ที่แยกจาก repo แก้ที่นี่แล้ว canvas ไม่เปลี่ยนตาม
-- Stack ของ backend ยังไม่ได้เลือก **[เปิด]**
+- Database ของ POC คือ **Supabase [ยืนยัน]** ส่วน stack ของระบบจริงยังไม่ได้เลือก **[เปิด]**
 
 ## 2. กติกาการทำงาน
 
@@ -195,32 +196,47 @@ Profile และตัวสลับ role อยู่มุมขวาบน
 ```sh
 bun install
 bun run dev     # http://localhost:3000
+bun run test    # database และ server test ในเครื่อง ไม่ใช้ Docker
 bun run build   # output: .next/
 ```
 
-Next.js (App Router) + React ใช้ bun (lockfile คือ `bun.lock`) JavaScript ล้วน ไม่มี state library, TypeScript, test หรือ lint
+Next.js (App Router) + React ใช้ bun (lockfile คือ `bun.lock`) JavaScript ล้วน ไม่มี state library, TypeScript หรือ lint
 
-มี route เดียวคือ `/` ทั้ง app เป็น client component (`'use client'` ใน `BudgetApp.jsx`) การเปลี่ยนหน้าใช้ state ไม่ใช่ URL
+```text
+Browser ──► Server Action ──► Postgres function ──► tables
+   ◄── snapshot ใหม่หลังทุก action ─────────────────┘
+```
+
+- มี route เดียวคือ `/` server โหลด snapshot ทุก request แล้วส่งให้ `BudgetApp.jsx` ซึ่งเป็น client component การเปลี่ยนหน้าใช้ state ไม่ใช่ URL
+- **Browser ห้ามต่อ database ตรง** ทุก table เปิด RLS โดยไม่มี policy และ secret key อยู่ที่ server เท่านั้น
+- ไม่ตั้ง `SUPABASE_URL` และ `SUPABASE_SECRET_KEY` ตอน `bun run dev` จะใช้ Postgres ในเครื่องที่ `.pglite/`
+- แก้ rule ที่ database function ก่อน แล้วค่อยแก้หน้าจอ รายละเอียดอยู่ใน `docs/db-contract.md`
+- Migration ที่ push ขึ้น Supabase แล้วห้ามแก้ ให้เพิ่ม file ใหม่
 
 | ไฟล์ | หน้าที่ |
 |---|---|
 | `src/app/layout.jsx`, `src/app/page.jsx` | จุดเริ่มของ Next.js: metadata, font และหน้าเดียวของ app |
-| `src/BudgetApp.jsx` | ข้อมูลตัวอย่าง (`seed()`), state และ business rule ทั้งหมด |
+| `supabase/migrations/` | table, business rule และข้อมูลตัวอย่าง |
+| `src/server/` | ต่อ database และ Server Action (`functions.js` คือรายชื่อ function ที่เรียกได้) |
+| `src/snapshot.js` | รวมข้อมูลใหม่จาก server กับ draft ที่กำลังพิมพ์ |
+| `src/BudgetApp.jsx` | state ของหน้าจอ, view model และการเช็กเบื้องต้นก่อนส่ง |
 | `src/View.jsx` | JSX ของทุกหน้า รับค่าและ handler ผ่าน prop `v` |
 | `src/styles.css` | class ที่ใช้ร่วมกัน ส่วน style อื่นเป็น inline |
 
 วิธีอ่าน `BudgetApp.jsx`:
 
-- `bal(budgetId, year, entries?)` คำนวณยอดทั้งหมดจาก ledger เป็นจุดเดียวที่คิดยอด
+- `bal(budgetId, year, entries?)` คำนวณยอดที่แสดงจาก ledger ส่วน database ใช้ `budget_balance()` ซึ่งเป็นตัวตัดสิน
+- `act(fn, args, after, failed)` เรียก database function และ `touch()` / `flush()` บันทึก draft ของ Plan กับ Adjust อัตโนมัติ
 - `renderVals()` ยาวมาก สร้าง view model ให้ `View` แบ่งด้วย comment เช่น `/* transfer */`
 - Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `us` Try a budget, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal
-- `NOW` ถูก fix ไว้ที่ `2026-12-22 15:30` และมีเลขปี 2026/2027 hard-code อยู่หลายจุด
+- เวลาของรายการใหม่มาจาก database แต่ยังมีเลขปี 2026/2027 hard-code อยู่หลายจุด
 
 ข้อจำกัดที่**ห้ามยกไป production**:
 
-- Department ใช้ string เช่น `"MKT, Company A"` เป็น identity ของจริงต้องใช้ ID
-- ID ของ budget สุ่มด้วย `Math.random()` และเลขเอกสารนับจาก state
-- Rule และสิทธิ์อยู่ฝั่ง browser ทั้งหมด ของจริงต้องบังคับที่ server
+- Role มาจาก "View as" ที่ browser ส่งมา database เช็กสิทธิ์ตาม role นั้นแต่พิสูจน์ไม่ได้ว่าเป็นใคร ของจริงต้องมี sign-in
+- Snapshot ส่งข้อมูลทั้งหมดให้ทุก role แล้วค่อยกรองที่หน้าจอ ของจริงต้องกรองที่ server
+- หน้าจอยังอ้าง department ด้วย string เช่น `"MKT, Company A"` ส่วน database ใช้ ID แล้ว
+- ช่องจำนวนเงินรับเฉพาะเลขเต็ม พิมพ์ `100.50` จะกลายเป็น `10,050`
 - ไฟล์ใหญ่และรวมทุกหน้าไว้ด้วยกัน ใช้เป็น reference ของพฤติกรรม ไม่ใช่ของโครงสร้าง code
 
 ## 9. สิ่งที่เปลี่ยนไปจาก grooming doc เดิม
@@ -257,6 +273,7 @@ Next.js (App Router) + React ใช้ bun (lockfile คือ `bun.lock`) JavaS
 9. ต้อง sync ยอดงบไป G/L Budget ใน ERP ไหม?
 10. Manager ถอนคำขอที่ส่งแล้วได้ไหม? POC ยังไม่มี
 11. History ต้องมี tab สำหรับการเปลี่ยนยอดและแก้ข้อมูล budget ไหม?
+12. Release ในปีที่ `CLOSED` ได้ไหม? POC ยังทำได้ แต่ตารางปีงบไม่ได้พูดถึง
 
 ## 11. ถ้าจะเริ่มทำของจริง
 
@@ -272,7 +289,8 @@ Phase 2 ตาม doc เดิม: ค้น reservation ข้าม budget, r
 
 ## 12. Checklist เมื่อแก้ POC
 
-- `bun run build` ผ่าน และไม่มี error ใน console
+- `bun run test` และ `bun run build` ผ่าน และไม่มี error ใน console
+- ถ้าแก้ database function ให้แก้ `docs/db-contract.md` และ test ด้วย
 - ลองสลับอย่างน้อย Accounting, Marketing Manager, IT Manager และ Approver
 - Marketing Manager เห็น MKT ของ Company A และ B ส่วน IT Manager เห็นเฉพาะ IT ของ Company A
 - ยอดใน list, detail และ ledger ตรงกัน

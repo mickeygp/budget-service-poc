@@ -4,10 +4,10 @@ import { freshDb } from '../db/helper.js';
 
 mock.module('server-only', () => ({}));
 
-let t, fail, callDatabase, RuleError;
+let t, fail, callDatabase, RuleError, realRpc;
 beforeAll(async () => {
   t = await freshDb();
-  ({ RuleError } = await import('../../src/server/db.js'));
+  ({ RuleError, rpc: realRpc } = { ...(await import('../../src/server/db.js')) });
   mock.module('../../src/server/db.js', () => ({
     RuleError,
     rpc: async (fn, args) => {
@@ -46,4 +46,29 @@ test('internal errors are not shown', async () => {
   log.mockRestore();
   expect(r).toMatchObject({ ok: false, code: 'UNEXPECTED' });
   expect(JSON.stringify(r)).not.toContain('secret');
+});
+
+test('Supabase is called with the secret key, and its errors are told apart', async () => {
+  const seen = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(q) {
+      const fn = new URL(q.url).pathname.split('/').at(-1);
+      seen.push([q.method, new URL(q.url).pathname, q.headers.get('apikey'), await q.json()]);
+      if (fn === 'refused') return Response.json({ code: 'P0001', details: 'LOCKED', message: 'No' }, { status: 400 });
+      if (fn === 'broken') return Response.json({ code: '42883', details: null, message: 'x' }, { status: 404 });
+      return Response.json({ id: 1 });
+    },
+  });
+  const old = { ...process.env };
+  Object.assign(process.env, { SUPABASE_URL: `http://127.0.0.1:${server.port}`, SUPABASE_SECRET_KEY: 'test-key' });
+  try {
+    expect(await realRpc('fine', { p_end: ['a'], p_x: null })).toEqual({ id: 1 });
+    expect(seen[0]).toEqual(['POST', '/rest/v1/rpc/fine', 'test-key', { p_end: ['a'], p_x: null }]);
+    expect(await realRpc('refused').catch((e) => [e instanceof RuleError, e.code, e.message])).toEqual([true, 'LOCKED', 'No']);
+    expect(await realRpc('broken').catch((e) => e instanceof RuleError)).toBe(false);
+  } finally {
+    for (const k of ['SUPABASE_URL', 'SUPABASE_SECRET_KEY']) old[k] === undefined ? delete process.env[k] : (process.env[k] = old[k]);
+    server.stop(true);
+  }
 });
