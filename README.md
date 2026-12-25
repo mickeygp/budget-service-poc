@@ -36,7 +36,7 @@ Use **View as** at the top right to switch roles. It only simulates permissions;
    ```sh
    bunx supabase login
    bunx supabase link
-   bunx supabase db push --include-seed
+   bunx supabase db push --remote --include-seed
    ```
 
    The seed replaces all data with the sample data.
