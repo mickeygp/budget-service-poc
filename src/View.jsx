@@ -1,5 +1,6 @@
 import React from 'react';
 import BudgetTable from './BudgetTable.jsx';
+import SplitPool from './SplitPool.jsx';
 import Summary from './Summary.jsx';
 
 // Presentational layer. Every value and handler comes from BudgetApp.renderVals().
@@ -263,6 +264,7 @@ export default function View({ v }) {
           </>
         ) : null}
         {v.is.summary ? <Summary s={v.su} /> : null}
+        {v.is.split ? <SplitPool s={v.sp} /> : null}
         {v.is.detail ? (
           <>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'end', gap: '12px' }}>
@@ -277,7 +279,20 @@ export default function View({ v }) {
                   <button className="l" onClick={v.b.copy} style={{ fontSize: '13px', padding: '4px 0' }}>
                     Copy ID
                   </button>
-                  <span style={{ fontSize: '13.5px' }}>G/L {v.b.gl}</span>
+                  {v.b.isPool ? <span className="c blue">Pool</span> : <span style={{ fontSize: '13.5px' }}>G/L {v.b.gl}</span>}
+                  {v.b.from ? (
+                    <span style={{ fontSize: '13.5px' }}>
+                      Split from{' '}
+                      {v.b.from.open ? (
+                        <button className="l" onClick={v.b.from.open} style={{ fontSize: '13.5px', padding: '4px 0' }}>
+                          {v.b.from.name}
+                        </button>
+                      ) : (
+                        v.b.from.name
+                      )}{' '}
+                      ({v.b.from.id})
+                    </span>
+                  ) : null}
                   {v.b.ended ? <span className="c grey">{v.b.ended}</span> : null}
                 </div>
               </div>
@@ -304,19 +319,19 @@ export default function View({ v }) {
                     </button>
                   </>
                 ) : null}
+                {v.can.acc && v.b.isPool ? (
+                  <button className="b p" onClick={v.b.split} disabled={v.b.splitOff}>
+                    Split
+                  </button>
+                ) : null}
                 {v.b.canTransfer ? (
-                  <button className="b p" onClick={v.b.transfer}>
+                  <button className={v.b.isPool ? 'b' : 'b p'} onClick={v.b.transfer}>
                     Transfer in
                   </button>
                 ) : null}
               </div>
             </div>
-            {v.b.lockNote ? (
-              <div style={{ fontSize: '13.5px', color: '#44515B' }}>
-                This budget is in use, so its name, company and G/L account are locked. Owners, attributes, yearly amounts and transfers can
-                still change.
-              </div>
-            ) : null}
+            {v.b.lockNote ? <div style={{ fontSize: '13.5px', color: '#44515B' }}>{v.b.lockNote}</div> : null}
             {v.b.amtOpen ? (
               <section
                 aria-label="Change amount"
@@ -357,7 +372,7 @@ export default function View({ v }) {
                     <span style={{ textAlign: 'right' }}>{v.al.now}</span>
                     <span>Change</span>
                     <span style={{ textAlign: 'right', fontWeight: '600', color: v.al.dc }}>{v.al.diff}</span>
-                    <span>Already reserved + consumed</span>
+                    <span>{v.al.usedL}</span>
                     <span style={{ textAlign: 'right' }}>{v.al.used}</span>
                     <span style={{ fontWeight: '600' }}>Available after saving</span>
                     <span style={{ textAlign: 'right', fontWeight: '600' }}>{v.al.after}</span>
@@ -399,25 +414,40 @@ export default function View({ v }) {
               >
                 <div>
                   <div style={{ fontSize: '13px' }}>
-                    Available in {v.y} <span className={`c ${v.yearCls}`}>{v.yearStatus}</span>
+                    {v.b.isPool ? 'Left to split' : 'Available'} in {v.y} <span className={`c ${v.yearCls}`}>{v.yearStatus}</span>
                   </div>
                   <div style={{ fontSize: '34px', lineHeight: '1.3', fontWeight: '600', color: v.b.avc }}>
                     {v.b.av} <span style={{ fontSize: '15px', fontWeight: '500' }}>THB</span>
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px 32px', alignItems: 'end' }}>
-                  <div>
-                    <div style={{ fontSize: '13px' }}>Amount ± transfers</div>
-                    <div style={{ fontSize: '18px', fontWeight: '500' }}>{v.b.al}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '13px' }}>− Reserved</div>
-                    <div style={{ fontSize: '18px', fontWeight: '500' }}>{v.b.res}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '13px' }}>− Consumed</div>
-                    <div style={{ fontSize: '18px', fontWeight: '500' }}>{v.b.con}</div>
-                  </div>
+                  {v.b.isPool ? (
+                    <>
+                      <div>
+                        <div style={{ fontSize: '13px' }}>Set aside</div>
+                        <div style={{ fontSize: '18px', fontWeight: '500' }}>{v.b.aside}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '13px' }}>− Split out</div>
+                        <div style={{ fontSize: '18px', fontWeight: '500' }}>{v.b.splitOut}</div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <div style={{ fontSize: '13px' }}>Amount ± transfers</div>
+                        <div style={{ fontSize: '18px', fontWeight: '500' }}>{v.b.al}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '13px' }}>− Reserved</div>
+                        <div style={{ fontSize: '18px', fontWeight: '500' }}>{v.b.res}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '13px' }}>− Consumed</div>
+                        <div style={{ fontSize: '18px', fontWeight: '500' }}>{v.b.con}</div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
               <div
@@ -632,6 +662,58 @@ export default function View({ v }) {
                 <div style={{ fontSize: '13px', color: '#44515B' }}>Reservations are created by consumer systems through the API only.</div>
               </>
             ) : null}
+            {v.tab.splits && v.b.fromSplits.length ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="t" style={{ minWidth: '760px' }}>
+                  <thead>
+                    <tr>
+                      <th scope="col" style={{ width: '26%' }}>
+                        Budget
+                      </th>
+                      <th scope="col" style={{ width: '26%' }}>
+                        G/L account
+                      </th>
+                      <th scope="col" style={{ width: '14%' }}>
+                        Split
+                      </th>
+                      <th scope="col" className="n" style={{ width: '14%' }}>
+                        Amount (THB)
+                      </th>
+                      <th scope="col" style={{ width: '20%' }}>
+                        Note
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {v.b.fromSplits.map((r, i) => (
+                      <tr key={i}>
+                        <th scope="row">
+                          {r.open ? (
+                            <button className="l" onClick={r.open} style={{ padding: '0' }}>
+                              {r.name}
+                            </button>
+                          ) : (
+                            r.name
+                          )}
+                        </th>
+                        <td>{r.gl}</td>
+                        <td className="m">
+                          {r.id}
+                          <div>{r.at}</div>
+                        </td>
+                        <td className="n" style={{ fontWeight: '600' }}>
+                          {r.amt}
+                        </td>
+                        <td>
+                          {r.note}
+                          <div style={{ fontSize: '12.5px', color: '#44515B' }}>by {r.by}</div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
             {v.tab.info ? (
               <div
                 style={{
@@ -646,7 +728,7 @@ export default function View({ v }) {
               >
                 <div>
                   <h2 style={{ margin: '0', fontSize: '16px' }}>Owners</h2>
-                  <div style={{ fontSize: '13px', color: '#44515B', marginBottom: '4px' }}>People who can use this budget</div>
+                  <div style={{ fontSize: '13px', color: '#44515B', marginBottom: '4px' }}>{v.b.ownNote}</div>
                   {v.b.ownerList.map((o, i) => (
                     <React.Fragment key={i}>
                       <div style={{ display: 'flex', gap: '16px', padding: '6px 0' }}>
@@ -1307,6 +1389,9 @@ export default function View({ v }) {
                   <input type="checkbox" checked={v.fx.acked} onChange={v.fx.setAck} style={{ width: '18px', height: '18px' }} />
                   Accounting will handle the open items manually
                 </label>
+              ) : null}
+              {v.fx.pools ? (
+                <div style={{ background: '#FCEACB', color: '#5E3600', borderRadius: '6px', padding: '8px 14px' }}>{v.fx.pools}</div>
               ) : null}
               {v.fx.next ? (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -2187,7 +2272,7 @@ export default function View({ v }) {
                           </td>
                           <td>
                             {r.reason}
-                            <div style={{ fontSize: '12.5px', color: '#44515B' }}>Requested by {r.by}</div>
+                            <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.byL}</div>
                           </td>
                           <td>
                             <span className={`c ${r.cls}`}>{r.st}</span>

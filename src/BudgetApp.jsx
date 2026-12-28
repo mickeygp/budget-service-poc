@@ -5,7 +5,7 @@ import { callDatabase } from './server/actions.js';
 import { downloadSummary } from './export.js';
 import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo, windowOf } from './replay.js';
 import { mergeSnapshot } from './snapshot.js';
-import { isPool } from './split.js';
+import { isPool, poolOf, poolTotals, splitCheck, splitNet } from './split.js';
 import View from './View.jsx';
 
 const PEOPLE = ['Pakorn Wattanakul', 'Manassawee Thongdee', 'Teerapat Sukjai', 'Onanong Prommas', 'Kitti Saengthong', 'Nattaya Boonmee'];
@@ -74,6 +74,7 @@ const STC = {
   RELEASED: 'grey',
   APPROVED: 'green',
   REJECTED: 'red',
+  SPLIT: 'blue',
 };
 const LTC = {
   ALLOCATE: 'green',
@@ -194,6 +195,8 @@ export default class BudgetApp extends React.Component {
       }
     });
     s.al = s.base + s.tr;
+    // The yearly amount after splits. Next year starts from this, so a split is not counted twice.
+    s.own = s.base + splitNet(this.state.splits, b, y);
     s.av = s.al - s.res - s.con;
     s.pend = this.state.resv.filter((r) => r.b === b && r.y === y && r.st === 'PENDING_APPROVAL').reduce((a, r) => a + r.over, 0);
     const base = Math.max(s.al, s.res + s.con, 1);
@@ -226,6 +229,7 @@ export default class BudgetApp extends React.Component {
       prep: role === 'accounting',
       use: role === 'accounting' || role === 'owner',
       transfer: role === 'accounting',
+      split: role === 'accounting',
       approval: role === 'approver',
     };
     if (!allow[scr]) scr = 'list';
@@ -259,7 +263,8 @@ export default class BudgetApp extends React.Component {
       });
     };
     const ev = (k) => (e) => set({ [k]: e.target.value });
-    const isUsed = (id) => S.resv.some((r) => r.b === id);
+    // A pool counts as used after its first split.
+    const isUsed = (id) => S.resv.some((r) => r.b === id) || S.splits.some((x) => x.b === id);
     const nm = (id) => byId(id).name;
     const scoped = role === 'owner' || role === 'manager';
     const owns = (b) =>
@@ -276,6 +281,7 @@ export default class BudgetApp extends React.Component {
     const avc = (n) => (n < 0 ? '#A3231B' : '#15222D');
     const dash = (has, n) => (has ? fmt(n) : '–');
     if (scr === 'detail' && scoped && !owns(byId(bid))) scr = 'list';
+    if (scr === 'split' && !(S.sp && S.budgets.some((b) => b.id === S.sp.bid))) scr = 'list';
     const coOf = (id) => byId(id).co,
       mine = (x) => MGR.cos.includes(x.co) && x.dept === MGR.dept,
       mgCos = MGR.cos.join(' and '),
@@ -316,7 +322,8 @@ export default class BudgetApp extends React.Component {
     const nav = navDef
       .filter((n) => allow[n[0]])
       .map(([k, label, count]) => {
-        const on = scr === k || (k === 'list' && (scr === 'detail' || scr === 'form')) || (k === 'fiscal' && scr === 'prep');
+        const on =
+          scr === k || (k === 'list' && (scr === 'detail' || scr === 'form' || scr === 'split')) || (k === 'fiscal' && scr === 'prep');
         return {
           label,
           count: count ? String(count) : '',
@@ -546,7 +553,7 @@ export default class BudgetApp extends React.Component {
             bid: e.b,
             amount: e.amt,
             effect: EFF[e.t] * e.amt,
-            ev: EVN[e.t],
+            ev: S.splits.some((x) => x.id === e.ref) ? (e.t === 'TRANSFER_IN' ? 'Split in' : 'Split out') : EVN[e.t],
             cls: LTC[e.t],
             name: nm(e.b),
             co: coOf(e.b),
@@ -640,7 +647,33 @@ export default class BudgetApp extends React.Component {
     /* detail */
     const B = byId(bid),
       bs = this.bal(B.id, y),
-      tabK = S.tab ?? p.tab ?? 'overview';
+      tabDef = [
+        ['overview', 'Overview by year'],
+        ['ledger', 'Ledger'],
+        isPool(B) ? ['splits', 'Budgets from this pool'] : ['reservations', 'Reservations'],
+        ['info', 'Owners & attributes'],
+      ],
+      // The remembered tab may not exist here: a pool has no reservations.
+      tabAsk = S.tab ?? p.tab,
+      tabK = tabDef.some(([k]) => k === tabAsk) ? tabAsk : 'overview';
+    const bPool = isPool(B),
+      bTot = poolTotals(bs, S.splits, B.id, y),
+      bFrom = poolOf(S.splits, B.id);
+    const seePool = (id) => !scoped || owns(byId(id)),
+      fromSplits = S.splits
+        .filter((x) => x.b === B.id && x.y === y)
+        .flatMap((x) =>
+          x.lines.map((l) => ({
+            id: x.id,
+            at: x.at,
+            by: x.by,
+            note: x.note || '',
+            name: nm(l.b),
+            gl: glName(byId(l.b).gl),
+            amt: fmt(l.amt),
+            open: seePool(l.b) ? () => go('detail', { bid: l.b, y: x.y, tab: 'overview' }) : null,
+          })),
+        );
     const yl = S.ledger
       .filter((e) => e.b === B.id && e.y === y)
       .map((e, i) => ({ e, i }))
@@ -677,7 +710,7 @@ export default class BudgetApp extends React.Component {
         cls: STC[r.st],
         note: r.st === 'PENDING_APPROVAL' ? fmt(r.held) + ' held, ' + fmt(r.over) + ' pending' : '',
       }));
-    const laterSet = allY.filter((n) => n > 2026 && this.bal(B.id, n).base);
+    const laterSet = allY.filter((n) => n > 2026 && (this.bal(B.id, n).base || this.bal(B.id, n).own));
     const canTransfer = live(B, y) && S.years[y] === 'OPEN' && role === 'accounting';
 
     /* form */
@@ -750,12 +783,86 @@ export default class BudgetApp extends React.Component {
     const aErr = locked
       ? y + ' is CLOSED. Amounts can no longer change.'
       : aDiff && aAfter < 0
-        ? 'The new amount is below what is already reserved and consumed'
+        ? isPool(B)
+          ? 'The new amount is below what was already split or transferred out'
+          : 'The new amount is below what is already reserved and consumed'
         : '';
     const saveAlloc = () =>
       act('set_budget_amount', { p_budget: aId, p_year: y, p_amount: aAmt, p_expected: as.base, p_reason: S.aReason || '' }, () =>
         set({ aOpen: false, aAmt: null, aReason: '', toast: AB.name + ' ' + y + ' set to ' + fmt(aAmt) }),
       );
+
+    /* split a pool into budgets */
+    const newRow = (b) => ({ name: '', src: '', gl: '', owners: b.owners, amt: 0 });
+    const splitScreen = () => {
+      const X = S.sp,
+        P = byId(X.bid),
+        c = splitCheck(X.rows, this.bal(P.id, X.y).av, (n) => nameUsed(n, P.co));
+      const sx = (o) => set({ sp: { ...X, err: '', ...o } }),
+        row = (i, o) => sx({ rows: X.rows.map((r, k) => (k === i ? { ...r, ...o } : r)) }),
+        shut = S.years[X.y] !== 'OPEN' ? X.y + ' is ' + S.years[X.y] + ', so this pool can no longer be split' : '';
+      return {
+        name: P.name,
+        co: P.co,
+        y: String(X.y),
+        av: fmt(this.bal(P.id, X.y).av),
+        srcs: SRC,
+        rows: X.rows.map((r, i) => ({
+          name: r.name,
+          setName: (e) => row(i, { name: e.target.value }),
+          src: r.src,
+          setSrc: (e) => row(i, { src: e.target.value, gl: '' }),
+          gl: r.gl,
+          setGl: (e) => row(i, { gl: e.target.value }),
+          gls: GL.filter((g) => g.co === P.co && g.src === r.src).map((g) => ({ c: g.key, label: g.code + ' ' + g.name })),
+          owners: r.owners.map((o) => ({ ...o, rm: () => row(i, { owners: r.owners.filter((k) => k !== o) }) })),
+          choices: Object.keys(DIR).map((t) => ({
+            t,
+            label: TL[t],
+            names: DIR[t].filter((n) => !r.owners.some((o) => o.t === t && o.n === n)),
+          })),
+          addOwner: (e) => {
+            const [t, n] = e.target.value.split('|');
+            if (n) row(i, { owners: [...r.owners, { t, n }] });
+          },
+          amt: inp(r.amt),
+          setAmt: (e) => row(i, { amt: num(e.target.value) }),
+          err: X.tried ? c.errors[i] : '',
+          rm: () => sx({ rows: X.rows.filter((_, k) => k !== i) }),
+        })),
+        add: () => sx({ rows: [...X.rows, newRow(P)] }),
+        total: fmt(c.total),
+        left: fmt(c.left),
+        leftC: avc(c.left),
+        note: X.note,
+        setNote: (e) => sx({ note: e.target.value }),
+        err: shut || (c.left < 0 ? 'The pool does not have enough available' : X.err),
+        off: S.busy || !!shut || c.left < 0 || !X.rows.length,
+        cancel: () => go('detail', { bid: P.id, y: X.y, sp: null }),
+        send: () => {
+          if (!c.ok) return sx({ tried: true, err: 'Fix the budgets marked above' });
+          act(
+            'split_pool',
+            {
+              p_budget: P.id,
+              p_year: X.y,
+              p_lines: X.rows.map(({ name, gl, owners, amt }) => ({ name, gl, owners, amt })),
+              p_note: X.note,
+            },
+            ({ id, budgets, total }) =>
+              go('detail', {
+                bid: P.id,
+                y: X.y,
+                tab: 'splits',
+                sp: null,
+                toast: id + ': ' + budgets.length + (budgets.length === 1 ? ' budget' : ' budgets') + ' created, ' + fmt(total) + ' THB',
+              }),
+            // Keep what was typed since the click.
+            (r) => (s) => ({ sp: s.sp && { ...s.sp, err: r.message } }),
+          );
+        },
+      };
+    };
 
     /* transfer */
     const T =
@@ -880,7 +987,18 @@ export default class BudgetApp extends React.Component {
         set({ sId: '', toast: r.id + ' released, ' + fmt(released) + ' returned to ' + nm(r.b) }),
       );
     const heldSum = fmt(out.reduce((a, r) => a + r.held, 0));
+    const loose = S.budgets
+      .filter(isPool)
+      .map((b) => this.bal(b.id, y).av)
+      .filter((n) => n > 0);
     const fx = {
+      pools:
+        ys === 'OPEN' && loose.length
+          ? loose.length +
+            (loose.length === 1 ? ' pool still has ' : ' pools still have ') +
+            fmt(loose.reduce((a, n) => a + n, 0)) +
+            ' THB that is not split. It cannot be split after this change and does not carry over.'
+          : '',
       title: ys === 'CLOSED' ? y + ' is CLOSED' : y + ': ' + ys + ' → ' + (ys === 'OPEN' ? 'CLOSING' : 'CLOSED'),
       desc:
         ys === 'OPEN'
@@ -1076,7 +1194,12 @@ export default class BudgetApp extends React.Component {
           hit(e.ref, r.sys, r.ref, r.by, e.by, nm(e.b), coOf(e.b), glName(byId(e.b).gl)),
       )
       .sort((a, b) => (a.e.at === b.e.at ? b.i - a.i : a.e.at < b.e.at ? 1 : -1));
-    const hTr = S.transfers
+    const hTr = [
+      ...S.transfers,
+      ...S.splits.flatMap((x) =>
+        x.lines.map((l) => ({ id: x.id, from: x.b, to: l.b, y: x.y, amt: l.amt, reason: x.note || '', st: 'SPLIT', by: x.by, at: x.at })),
+      ),
+    ]
       .filter(
         (t) =>
           (seen(t.from) || seen(t.to)) &&
@@ -1086,8 +1209,7 @@ export default class BudgetApp extends React.Component {
           inDates(t.at) &&
           hit(t.id, nm(t.from), coOf(t.from), nm(t.to), coOf(t.to), t.reason, t.by, t.dBy),
       )
-      .slice()
-      .sort((a, b) => (a.id < b.id ? 1 : -1));
+      .sort((a, b) => b.at.slice(0, 10).localeCompare(a.at.slice(0, 10)) || b.id.localeCompare(a.id));
     const hSum = (t) => fmt(hUse.reduce((a, x) => a + (x.e.t === t ? x.e.amt : 0), 0)),
       hLen = hT === 'use' ? hUse.length : hTr.length;
     const evh = (k) => (e) => set({ [k]: e.target.value, hn: 15 });
@@ -1124,6 +1246,7 @@ export default class BudgetApp extends React.Component {
             ['PENDING_APPROVAL', 'Pending approval'],
             ['APPROVED', 'Approved'],
             ['REJECTED', 'Rejected'],
+            ['SPLIT', 'Split'],
           ]
       ).map(([v, t]) => ({ v, t })),
       evLabel: hT === 'use' ? 'Event' : 'Status',
@@ -1138,6 +1261,7 @@ export default class BudgetApp extends React.Component {
               ['Approved', 'APPROVED'],
               ['Pending approval', 'PENDING_APPROVAL'],
               ['Rejected', 'REJECTED'],
+              ['Split', 'SPLIT'],
             ].map(([k, st]) => ({ k, v: fmt(hTr.filter((t) => t.st === st).reduce((a, t) => a + t.amt, 0)) })),
       use:
         hT !== 'use'
@@ -1166,9 +1290,10 @@ export default class BudgetApp extends React.Component {
               at: t.at,
               outA: fmt(-t.amt),
               inA: signed(t.amt),
-              outC: t.st === 'APPROVED' ? DOWN : FLAT,
-              inC: t.st === 'APPROVED' ? UP : FLAT,
-              moved: t.st === 'APPROVED',
+              outC: DOWN,
+              inC: UP,
+              moved: t.st === 'APPROVED' || t.st === 'SPLIT',
+              byL: (t.st === 'SPLIT' ? 'Split by ' : 'Requested by ') + t.by,
               fromN: nm(t.from),
               fromC: coOf(t.from),
               toN: nm(t.to),
@@ -1176,8 +1301,7 @@ export default class BudgetApp extends React.Component {
               y: String(t.y),
               amt: fmt(t.amt),
               reason: t.reason,
-              by: t.by,
-              st: t.st,
+              st: t.st === 'SPLIT' ? 'Split' : t.st,
               cls: STC[t.st],
               dBy: t.dBy ? 'by ' + t.dBy : '',
               dAt: t.dAt || '',
@@ -1190,7 +1314,12 @@ export default class BudgetApp extends React.Component {
     };
 
     /* prepare next year */
-    const unset = (yy) => S.budgets.filter((b) => live(b, yy) && !this.bal(b.id, yy).base);
+    // A budget that was split out of a pool this year already has its amount.
+    const setIn = (b, yy) => {
+      const v = this.bal(b.id, yy);
+      return v.base || v.own;
+    };
+    const unset = (yy) => S.budgets.filter((b) => live(b, yy) && !setIn(b, yy));
     const lastY = allY[allY.length - 1],
       future = [...allY.filter((n) => n > 2026 && S.years[n] === 'OPEN'), lastY + 1];
     const T0 = future.find((n) => unset(n).length) || lastY + 1,
@@ -1214,10 +1343,10 @@ export default class BudgetApp extends React.Component {
       .filter((b) => live(b, PT))
       .map((b) => {
         const pv = this.bal(b.id, PV),
-          cur = this.bal(b.id, PT).base,
+          cur = setIn(b, PT),
           d = dft[b.id] || {},
           act = cur ? 'set' : d.act || 'go';
-        return { b, pv, cur, act, usedAmt: pv.res + pv.con, amt: cur || (act === 'go' ? (d.amt ?? pv.base) : 0) };
+        return { b, pv, cur, act, usedAmt: pv.res + pv.con, amt: cur || (act === 'go' ? (d.amt ?? pv.own) : 0) };
       })
       .sort((a, b) => (a.act === 'set') - (b.act === 'set'));
     const pIs = (a) => pAll.filter((r) => r.act === a),
@@ -1226,7 +1355,7 @@ export default class BudgetApp extends React.Component {
       pEnd = pIs('end'),
       pSkip = pIs('skip');
     const pSum = (f) => pAll.reduce((a, r) => a + f(r), 0),
-      pPrev = pSum((r) => r.pv.base),
+      pPrev = pSum((r) => r.pv.own),
       pNew = pSum((r) => r.amt),
       pMode = S.pMode || 'same',
       pPct = S.pPct ?? '5',
@@ -1263,12 +1392,12 @@ export default class BudgetApp extends React.Component {
                 act: 'go',
                 amt:
                   pMode === 'same'
-                    ? r.pv.base
+                    ? r.pv.own
                     : pMode === 'used'
                       ? r.usedAmt
                       : pMode === 'zero'
                         ? 0
-                        : Math.round((r.pv.base * (1 + pctN / 100)) / 100) * 100,
+                        : Math.round((r.pv.own * (1 + pctN / 100)) / 100) * 100,
               },
             ]),
           ),
@@ -1276,7 +1405,7 @@ export default class BudgetApp extends React.Component {
       rows: pAll.map((r) => ({
         name: r.b.name,
         co: r.b.co,
-        prev: r.pv.base ? fmt(r.pv.base) : '–',
+        prev: r.pv.own ? fmt(r.pv.own) : '–',
         used: r.pv.al ? fmt(r.usedAmt) : '–',
         pct: r.pv.al ? r.pv.pct : '',
         isSet: r.act === 'set',
@@ -1293,9 +1422,9 @@ export default class BudgetApp extends React.Component {
             : r.act === 'skip'
               ? 'No amount in ' + PT
               : r.amt
-                ? delta(r.amt, r.pv.base)
+                ? delta(r.amt, r.pv.own)
                 : 'Enter an amount',
-        dc: r.act === 'go' && !r.amt ? DOWN : r.amt ? chg(r.amt - r.pv.base) : FLAT,
+        dc: r.act === 'go' && !r.amt ? DOWN : r.amt ? chg(r.amt - r.pv.own) : FLAT,
         setAct: (e) => setD({ [r.b.id]: { ...(dft[r.b.id] || {}), act: e.target.value } }),
         setAmt: (e) => setD({ [r.b.id]: { act: 'go', amt: num(e.target.value) } }),
       })),
@@ -1362,18 +1491,18 @@ export default class BudgetApp extends React.Component {
       nA = S.npA || 'same',
       nP = S.npP ?? '5',
       nBad = nM === 'last' && nA === 'pct' && (nP.trim() === '' || !isFinite(Number(nP)) || Number(nP) < -100);
-    const mineB = S.budgets.filter((b) => b.co === npCo && inDept(b, MGR.dept) && live(b, nY) && this.bal(b.id, nY - 1).base > 0),
-      nCopy = mineB.filter((b) => !this.bal(b.id, nY).base && !openPl(nY).includes(b.id)),
+    const mineB = S.budgets.filter((b) => b.co === npCo && inDept(b, MGR.dept) && live(b, nY) && this.bal(b.id, nY - 1).own > 0),
+      nCopy = mineB.filter((b) => !setIn(b, nY) && !openPl(nY).includes(b.id)),
       nLeft = mineB.length - nCopy.length;
     const start = (b, yy, how) => {
       const v = this.bal(b.id, yy - 1);
-      return how === 'used' ? v.res + v.con : how === 'pct' ? Math.round((v.base * (1 + Number(nP) / 100)) / 100) * 100 : v.base;
+      return how === 'used' ? v.res + v.con : how === 'pct' ? Math.round((v.own * (1 + Number(nP) / 100)) / 100) * 100 : v.own;
     };
     const lineOf = (l) => {
       const b = l.b ? real(l.b) : null,
         v = l.b ? this.bal(l.b, PL.y - 1) : null,
         c = l.b ? this.bal(l.b, PL.y) : null;
-      return { l, b, prev: v ? v.base : 0, used: v ? v.res + v.con : 0, cur: c ? c.base : 0, curUsed: c ? c.res + c.con - c.tr : 0 };
+      return { l, b, prev: v ? v.own : 0, used: v ? v.res + v.con : 0, cur: c ? c.base : 0, curUsed: c ? c.res + c.con - c.tr : 0 };
     };
     const since = (it, find, val, sh) => {
       const vs = (it && it.vers) || [],
@@ -1571,7 +1700,14 @@ export default class BudgetApp extends React.Component {
       more: !PL
         ? []
         : S.budgets
-            .filter((b) => b.co === PL.co && inDept(b, PL.dept) && live(b, PL.y) && !openPl(PL.y).includes(b.id))
+            .filter(
+              (b) =>
+                b.co === PL.co &&
+                inDept(b, PL.dept) &&
+                live(b, PL.y) &&
+                splitNet(S.splits, b.id, PL.y) <= 0 &&
+                !openPl(PL.y).includes(b.id),
+            )
             .map((b) => ({ id: b.id, name: b.name })),
       addOld: (e) => {
         const b = real(e.target.value);
@@ -1582,7 +1718,7 @@ export default class BudgetApp extends React.Component {
               {
                 id: Math.max(0, ...PL.lines.map((l) => l.id)) + 1,
                 b: b.id,
-                amt: this.bal(b.id, PL.y).base || this.bal(b.id, PL.y - 1).base,
+                amt: this.bal(b.id, PL.y).base || this.bal(b.id, PL.y - 1).own,
                 reason: '',
               },
             ],
@@ -1682,7 +1818,7 @@ export default class BudgetApp extends React.Component {
     const adRows = !AJ
       ? []
       : (adMode === 'edit'
-          ? S.budgets.filter((b) => b.co === AJ.co && inDept(b, AJ.dept) && live(b, AJ.y) && this.bal(b.id, AJ.y).base > 0)
+          ? S.budgets.filter((b) => b.co === AJ.co && inDept(b, AJ.dept) && live(b, AJ.y) && setIn(b, AJ.y) > 0)
           : AJ.lines.map((l) => real(l.b))
         ).map((b) => {
           const l = AJ.lines.find((x) => x.b === b.id),
@@ -2162,6 +2298,7 @@ export default class BudgetApp extends React.Component {
         attributes: scr === 'attributes',
         prep: scr === 'prep',
         use: scr === 'use',
+        split: scr === 'split',
         history: scr === 'history',
         plan: scr === 'plan',
         adjust: scr === 'adjust',
@@ -2173,6 +2310,7 @@ export default class BudgetApp extends React.Component {
       us,
       hi,
       su,
+      sp: scr === 'split' ? splitScreen() : null,
       yrs: allY.map((n) => ({ y: String(n) })),
       openYrs: allY.filter((n) => S.years[n] === 'OPEN').map((n) => ({ y: String(n) })),
       showEnded: !!S.showEnded,
@@ -2196,6 +2334,7 @@ export default class BudgetApp extends React.Component {
                   prep: undefined,
                   form: null,
                   tf: null,
+                  sp: null,
                   sId: '',
                   plId: '',
                   adId: '',
@@ -2240,7 +2379,24 @@ export default class BudgetApp extends React.Component {
           ),
         isAcc: role === 'accounting',
         used: isUsed(B.id),
-        lockNote: role === 'accounting' && isUsed(B.id),
+        isPool: bPool,
+        aside: fmt(bTot.aside),
+        splitOut: fmt(bTot.split),
+        from: bFrom && {
+          name: nm(bFrom.pool),
+          id: bFrom.id,
+          open: seePool(bFrom.pool) ? () => go('detail', { bid: bFrom.pool, tab: 'splits' }) : null,
+        },
+        fromSplits,
+        ownNote: bPool ? 'People who can see this pool. Nobody can spend from it.' : 'People who can use this budget',
+        splitOff: S.years[y] !== 'OPEN' || !live(B, y) || bs.av <= 0,
+        split: () => go('split', { sp: { bid: B.id, y, note: '', err: '', tried: false, rows: [newRow(B)] } }),
+        lockNote:
+          role !== 'accounting' || !isUsed(B.id)
+            ? ''
+            : bPool
+              ? 'This pool is already split, so its name and company are locked. Owners, attributes, yearly amounts and transfers can still change.'
+              : 'This budget is in use, so its name, company and G/L account are locked. Owners, attributes, yearly amounts and transfers can still change.',
         id: B.id,
         co: B.co,
         name: B.name,
@@ -2275,20 +2431,22 @@ export default class BudgetApp extends React.Component {
         amtOff: locked || !live(B, y),
         transfer: () => go('transfer', { tf: { y, from: '', to: B.id, amt: bs.pend, reason: '' } }),
       },
-      tabs: [
-        ['overview', 'Overview by year'],
-        ['ledger', 'Ledger'],
-        ['reservations', 'Reservations'],
-        ['info', 'Owners & attributes'],
-      ].map(([k, label]) => ({
+      tabs: tabDef.map(([k, label]) => ({
         label,
         on: tabK === k,
         w: tabK === k ? 600 : 400,
         sh: tabK === k ? 'inset 0 -3px 0 #1E4B7A' : 'none',
         go: () => set({ tab: k }),
       })),
-      tab: { overview: tabK === 'overview', ledger: tabK === 'ledger', reservations: tabK === 'reservations', info: tabK === 'info' },
-      tabEmpty: (tabK === 'ledger' && !ledger.length) || (tabK === 'reservations' && !resv.length),
+      tab: {
+        overview: tabK === 'overview',
+        ledger: tabK === 'ledger',
+        reservations: tabK === 'reservations',
+        splits: tabK === 'splits',
+        info: tabK === 'info',
+      },
+      tabEmpty:
+        (tabK === 'ledger' && !ledger.length) || (tabK === 'reservations' && !resv.length) || (tabK === 'splits' && !fromSplits.length),
       yearsOf: allY
         .slice()
         .reverse()
@@ -2386,7 +2544,8 @@ export default class BudgetApp extends React.Component {
         now: as.base ? fmt(as.base) : 'Not set',
         diff: signed(aDiff),
         dc: chg(aDiff),
-        used: fmt(used),
+        usedL: bPool ? 'Transfers and splits' : 'Already reserved + consumed',
+        used: bPool ? signed(as.tr) : fmt(used),
         after: fmt(aAfter),
         reason: S.aReason || '',
         setReason: ev('aReason'),
