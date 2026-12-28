@@ -1923,17 +1923,33 @@ export default function View({ v }) {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
                   <div style={{ flex: '1 1 160px' }}>
-                    <label htmlFor="us1">Request from</label>
+                    <label htmlFor="us1">Provider</label>
                     <select id="us1" className="f" value={v.us.sys} onChange={v.us.setSys}>
-                      <option value="Travel Request">Travel Request</option>
-                      <option value="Purchase Request">Purchase Request</option>
-                      <option value="Expense Claim">Expense Claim</option>
+                      {v.us.syss.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div style={{ flex: '1 1 160px' }}>
+                    <label htmlFor="us5">Type</label>
+                    <select id="us5" className="f" value={v.us.type} onChange={v.us.setType}>
+                      {v.us.types.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div style={{ flex: '1 1 140px' }}>
-                    <label htmlFor="us2">Reference</label>
+                    <label htmlFor="us2">Provider ID</label>
                     <input id="us2" className="f" value={v.us.ref} onChange={v.us.setRef} />
                   </div>
+                </div>
+                <div>
+                  <label htmlFor="us6">Note (optional)</label>
+                  <input id="us6" className="f" maxLength={500} value={v.us.memo} onChange={v.us.setMemo} />
                 </div>
                 <div>
                   <label htmlFor="us3" style={{ fontWeight: '500' }}>
@@ -2026,6 +2042,11 @@ export default function View({ v }) {
                                 Settle
                               </button>
                             ) : null}
+                            {r.canE ? (
+                              <button className="l" onClick={r.edit} aria-label={`Update ${r.id}`}>
+                                Update
+                              </button>
+                            ) : null}
                             {r.canR ? (
                               <button className="l" onClick={r.rel} aria-label={`Release ${r.id}`}>
                                 Release
@@ -2043,6 +2064,44 @@ export default function View({ v }) {
               <div style={{ padding: '16px', textAlign: 'center', background: '#FFFFFF', borderRadius: '8px' }}>
                 No reservations yet. Reserve an amount above to start.
               </div>
+            ) : null}
+            {v.us.eOn ? (
+              <section
+                style={{
+                  background: '#FFFFFF',
+                  border: '1px solid #D5DCE0',
+                  borderRadius: '8px',
+                  padding: '16px 24px',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'end',
+                  gap: '12px 16px',
+                }}
+              >
+                <div style={{ flex: '1 1 240px' }}>
+                  <div style={{ fontWeight: '600' }}>Update {v.us.eId}</div>
+                  <div style={{ fontSize: '13px', color: '#44515B' }}>
+                    Simulates the provider changing its request. {v.us.eNow} is requested now.
+                  </div>
+                </div>
+                <div style={{ flex: '0 1 180px' }}>
+                  <label htmlFor="us7">New total (THB)</label>
+                  <input id="us7" className="f" inputMode="numeric" value={v.us.eAmt} onChange={v.us.setE} style={{ textAlign: 'right' }} />
+                </div>
+                <div style={{ flex: '1 1 200px' }}>
+                  <label htmlFor="us8">Note (optional)</label>
+                  <input id="us8" className="f" maxLength={500} value={v.us.eNote} onChange={v.us.setENote} />
+                </div>
+                <button className="b p" onClick={v.us.eGo} disabled={v.us.eOff}>
+                  Update
+                </button>
+                <button className="b" onClick={v.us.eClose}>
+                  Cancel
+                </button>
+                <div role="status" style={{ flex: '1 0 100%', fontSize: '13.5px', color: v.us.ec }}>
+                  {v.us.eMsg}
+                </div>
+              </section>
             ) : null}
             {v.us.sOn ? (
               <section

@@ -5,6 +5,7 @@ import { callDatabase } from './server/actions.js';
 import { downloadSummary } from './export.js';
 import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo, windowOf } from './replay.js';
 import { mergeSnapshot } from './snapshot.js';
+import { REQUESTERS, TYPES } from './sources.js';
 import { isPool, poolOf, poolTotals, splitCheck, splitNet } from './split.js';
 import View from './View.jsx';
 
@@ -996,9 +997,9 @@ export default class BudgetApp extends React.Component {
       ys = S.years[y];
     const setYear = (v) =>
       act('set_year_status', { p_year: y, p_status: v, p_ack: !!S.ack }, () => set({ ack: false, toast: y + ' is now ' + v }));
-    const release = (r) =>
-      act('release_reservation', { p_reservation: r.id }, ({ released }) =>
-        set({ sId: '', toast: r.id + ' released, ' + fmt(released) + ' returned to ' + nm(r.b) }),
+    const release = (r, provider) =>
+      act('release_reservation', { p_reservation: r.id, p_provider: provider }, ({ released }) =>
+        set({ sId: '', eId: '', toast: r.id + ' released, ' + fmt(released) + ' returned to ' + nm(r.b) }),
       );
     const heldSum = fmt(out.reduce((a, r) => a + r.held, 0));
     const loose = S.budgets.filter((b) => isPool(b) && this.bal(b.id, y).av > 0).map((b) => ({ b, av: this.bal(b.id, y).av }));
@@ -1054,7 +1055,8 @@ export default class BudgetApp extends React.Component {
     const uList = S.budgets.filter((b) => live(b, y) && !isPool(b) && canUse(uWho, b)).map((b) => ({ b, s: this.bal(b.id, y) }));
     const uPick = uList.find((x) => x.b.id === (S.uB ?? (uDemo ? 'bgt_m0a7x4jp' : ''))) || uList[0];
     const uAmt = S.uAmt ?? (uDemo ? 200000 : 0),
-      uSys = S.uSys || 'Travel Request';
+      uSys = S.uSys || REQUESTERS[0],
+      uType = S.uType || TYPES[0];
     const tests = S.resv.filter((r) => /^TEST-\d+$/.test(r.ref)).map((r) => +r.ref.slice(5)),
       uRef = S.uRef ?? 'TEST-' + String(Math.max(0, ...tests) + 1).padStart(3, '0');
     const yst = S.years[y],
@@ -1078,13 +1080,37 @@ export default class BudgetApp extends React.Component {
     const sR = S.resv.find((r) => r.id === S.sId && r.st === 'HELD'),
       sAmt = S.sAmt ?? (sR ? sR.held : 0),
       sBad = sR && sAmt > sR.held;
+    /* change the amount of a reservation: the new total, as a provider would send it */
+    const open = (r) => r.st === 'HELD' || r.st === 'PENDING_APPROVAL',
+      eR = S.resv.find((r) => r.id === S.eId && open(r)),
+      eAmt = S.eAmt ?? (eR ? eR.amt : 0),
+      eNote = (S.eNote || '').trim(),
+      eDiff = eR ? eAmt - eR.amt : 0,
+      eHold = eR ? Math.min(Math.max(eDiff, 0), Math.max(0, this.bal(eR.b, eR.y).av)) : 0,
+      eCut = eR ? Math.min(Math.max(-eDiff, 0), eR.over) : 0,
+      eShut = !!eR && eDiff > 0 && S.years[eR.y] !== 'OPEN';
+    const eMsg = !eR
+      ? ''
+      : !eAmt
+        ? 'Enter the new total. To cancel the request, release it.'
+        : eShut
+          ? eR.y + ' is ' + S.years[eR.y] + ', so the amount can only go down'
+          : !eDiff
+            ? 'The amount stays the same'
+            : eDiff > 0
+              ? [eHold && fmt(eHold) + ' more will be held', eDiff > eHold && fmt(eDiff - eHold) + ' goes to the approver']
+                  .filter(Boolean)
+                  .join(', ')
+              : [eCut && fmt(eCut) + ' less waits for approval', -eDiff > eCut && fmt(-eDiff - eCut) + ' will be returned']
+                  .filter(Boolean)
+                  .join(', ');
     const us = {
       who: uWho,
       pickWho: role === 'accounting',
-      setWho: (e) => set({ uWho: e.target.value, uB: '', sId: '', toast: '' }),
+      setWho: (e) => set({ uWho: e.target.value, uB: '', sId: '', eId: '', toast: '' }),
       people: PEOPLE.map((n) => ({ n })),
       dept: PD[uWho],
-      setY: (e) => set({ y: e.target.value, sId: '', toast: '' }),
+      setY: (e) => set({ y: e.target.value, sId: '', eId: '', toast: '' }),
       empty: !uList.length,
       has: !!uPick,
       list: uList.map(({ b, s }) => {
@@ -1106,6 +1132,12 @@ export default class BudgetApp extends React.Component {
       co: uPick ? uPick.b.co : '',
       sys: uSys,
       setSys: ev('uSys'),
+      syss: REQUESTERS,
+      type: uType,
+      setType: ev('uType'),
+      types: TYPES,
+      memo: S.uNote || '',
+      setMemo: ev('uNote'),
       ref: uRef,
       setRef: ev('uRef'),
       amt: inp(uAmt),
@@ -1125,14 +1157,24 @@ export default class BudgetApp extends React.Component {
           b = uPick.b.id;
         act(
           'reserve_budget',
-          { p_requester: uWho, p_budget: b, p_year: y, p_amount: uAmt, p_source_system: uSys, p_source_ref: ref },
-          ({ id, held, over, duplicate }) =>
+          {
+            p_requester: uWho,
+            p_budget: b,
+            p_year: y,
+            p_amount: uAmt,
+            p_source_system: uSys,
+            p_source_ref: ref,
+            p_type: uType,
+            p_note: (S.uNote || '').trim(),
+          },
+          ({ id, held, over, status, duplicate }) =>
             duplicate
-              ? set({ toast: ref + ' was already sent as ' + id + '. Nothing was reserved twice.' })
+              ? set({ toast: ref + ' was already sent as ' + id + ' (' + status + '). Nothing was reserved twice.' })
               : set({
                   uB: b,
                   uAmt: 0,
                   uRef: undefined,
+                  uNote: '',
                   toast: over
                     ? id + ' created: ' + fmt(held) + ' held, ' + fmt(over) + ' waiting for approval. View as Approver to decide it.'
                     : id + ' created: ' + fmt(held) + ' held',
@@ -1146,7 +1188,7 @@ export default class BudgetApp extends React.Component {
         .map((r) => ({
           id: r.id,
           name: nm(r.b),
-          ref: r.sys + ' ' + r.ref,
+          ref: docOf(r),
           amt: fmt(r.amt),
           held: r.st === 'SETTLED' || r.st === 'RELEASED' ? '–' : fmt(r.held),
           act: r.act != null ? fmt(r.act) : '–',
@@ -1154,10 +1196,27 @@ export default class BudgetApp extends React.Component {
           cls: STC[r.st],
           canS: r.st === 'HELD' && yst !== 'CLOSED',
           canR: r.st === 'HELD' || r.st === 'PENDING_APPROVAL',
-          bg: sR && sR.id === r.id ? '#E2ECF6' : '#FFFFFF',
-          settle: () => set({ sId: r.id, sAmt: undefined, toast: '' }),
-          rel: () => release(r),
+          bg: (sR || eR)?.id === r.id ? '#E2ECF6' : '#FFFFFF',
+          settle: () => set({ sId: r.id, sAmt: undefined, eId: '', toast: '' }),
+          canE: open(r) && yst !== 'CLOSED',
+          edit: () => set({ eId: r.id, eAmt: undefined, eNote: '', sId: '', toast: '' }),
+          rel: () => release(r, r.sys),
         })),
+      eOn: !!eR,
+      eId: eR ? eR.id : '',
+      eNow: eR ? fmt(eR.amt) : '',
+      eAmt: inp(eAmt),
+      setE: (e) => set({ eAmt: num(e.target.value) }),
+      eNote: S.eNote || '',
+      setENote: ev('eNote'),
+      eOff: !eAmt || eShut || (!eDiff && !eNote),
+      eClose: () => set({ eId: '' }),
+      eMsg,
+      ec: eShut ? '#A3231B' : '#44515B',
+      eGo: () =>
+        act('update_reservation', { p_reservation: eR.id, p_amount: eAmt, p_provider: eR.sys, p_note: eNote }, ({ id, held, over }) =>
+          set({ eId: '', toast: id + ' updated: ' + fmt(held) + ' held' + (over ? ', ' + fmt(over) + ' waiting for approval' : '') }),
+        ),
       sOn: !!sR,
       sId: sR ? sR.id : '',
       sHeld: sR ? fmt(sR.held) : '',
@@ -1174,8 +1233,11 @@ export default class BudgetApp extends React.Component {
             : 'Enter the actual amount',
       sc: sBad ? '#A3231B' : '#44515B',
       sGo: () =>
-        act('settle_reservation', { p_reservation: sR.id, p_actual: sAmt }, ({ id, actual, released }) =>
-          set({ sId: '', toast: id + ' settled at ' + fmt(actual) + (released ? ', ' + fmt(released) + ' released' : '') }),
+        act(
+          'settle_reservation',
+          { p_reservation: sR.id, p_actual: sAmt, p_provider: gla(byId(sR.b).gl).src },
+          ({ id, actual, released }) =>
+            set({ sId: '', toast: id + ' settled at ' + fmt(actual) + (released ? ', ' + fmt(released) + ' released' : '') }),
         ),
     };
     us.noRows = !us.rows.length;
@@ -1228,7 +1290,6 @@ export default class BudgetApp extends React.Component {
       .sort((a, b) => b.at.slice(0, 10).localeCompare(a.at.slice(0, 10)) || b.id.localeCompare(a.id));
     const hSum = (t) => fmt(hLog.reduce((a, x) => a + (x.e.t === t ? x.e.amt : 0), 0)),
       uSum = (f) => fmt(hUse.reduce((a, r) => a + f(r), 0)),
-      open = (r) => r.st === 'HELD' || r.st === 'PENDING_APPROVAL',
       hLen = (isTr ? hTr : hT === 'log' ? hLog : hUse).length;
     const evh = (k) => (e) => set({ [k]: e.target.value, hn: 15 });
     const hi = {

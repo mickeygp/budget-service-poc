@@ -113,3 +113,68 @@ test('an approval sends the amount that was on the screen', async () => {
   await dr.ok();
   expect(calls[0]).toMatchObject(['approve_over_budget', { p_reservation: 'RSV-2160', p_expected: 60000 }]);
 });
+
+/* ---------- try a budget ---------- */
+
+const ONANONG = { screen: 'use', uWho: 'Onanong Prommas', y: 2026 }; // RSV-2147: 60,000 held of a Peak budget
+const sent = async (run) => {
+  run();
+  await Bun.sleep(0);
+  return calls[0];
+};
+
+test('reserve sends the provider, the type and the note', async () => {
+  const { us } = await view({ ...ONANONG, uAmt: 1000, uRef: 'pr_9', uNote: ' Urgent ' });
+  expect(await sent(us.go)).toMatchObject([
+    'reserve_budget',
+    { p_source_system: 'ProcureApp', p_source_ref: 'pr_9', p_type: 'Purchase Request', p_note: 'Urgent' },
+  ]);
+});
+
+test('only an unfinished reservation in a year that is not closed can be updated', async () => {
+  const canE = async (uWho, y = 2026) => Object.fromEntries((await view({ screen: 'use', uWho, y })).us.rows.map((r) => [r.id, r.canE]));
+  expect(await canE('Teerapat Sukjai')).toMatchObject({ 'RSV-2160': true, 'RSV-2129': true, 'RSV-2015': false });
+  await t.rpc('release_reservation', { ...acc, p_reservation: 'RSV-2129' });
+  const year = (p_status) => t.rpc('set_year_status', { ...acc, p_year: 2026, p_status, p_ack: true });
+  await year('CLOSING');
+  expect(await canE('Teerapat Sukjai')).toMatchObject({ 'RSV-2160': true, 'RSV-2129': false });
+  await year('CLOSED');
+  expect(await canE('Teerapat Sukjai')).toMatchObject({ 'RSV-2160': false });
+});
+
+test('update sends the new total and says what will happen', async () => {
+  const at = async (eAmt, o = {}) => (await view({ ...ONANONG, eId: 'RSV-2147', eAmt, ...o })).us;
+  const av = (await t.bal('bgt_7k2m9qxa', 2026)).available;
+  const fmt = (n) => n.toLocaleString('en-US');
+  expect((await at(60500)).eMsg).toBe('500 more will be held');
+  expect((await at(59500)).eMsg).toBe('500 will be returned');
+  expect((await at(60000 + av + 200)).eMsg).toBe(fmt(av) + ' more will be held, 200 goes to the approver');
+  const same = await at(60000);
+  expect([same.eMsg, same.eOff]).toEqual(['The amount stays the same', true]);
+  expect((await at(60000, { eNote: 'x' })).eOff).toBe(false);
+  expect(await sent((await at(60500, { eNote: 'More seats' })).eGo)).toMatchObject([
+    'update_reservation',
+    { p_reservation: 'RSV-2147', p_amount: 60500, p_provider: 'ProcureApp', p_note: 'More seats' },
+  ]);
+  await t.rpc('set_year_status', { ...acc, p_year: 2026, p_status: 'CLOSING', p_ack: true });
+  const closing = await at(60500);
+  expect([closing.eMsg, closing.eOff]).toEqual(['2026 is CLOSING, so the amount can only go down', true]);
+  expect((await at(100)).eOff).toBe(false);
+});
+
+test('an update of a waiting reservation takes away what waits first', async () => {
+  const at = async (eAmt) => (await view({ screen: 'use', uWho: 'Teerapat Sukjai', y: 2026, eId: 'RSV-2160', eAmt })).us.eMsg;
+  expect(await at(170000)).toBe('10,000 less waits for approval');
+  expect(await at(100000)).toBe('60,000 less waits for approval, 20,000 will be returned');
+});
+
+test('settle names the G/L source of the budget, release the provider or nobody', async () => {
+  const { us } = await view({ ...ONANONG, sId: 'RSV-2147', sAmt: 100 });
+  expect(await sent(us.sGo)).toMatchObject(['settle_reservation', { p_provider: 'Peak' }]);
+  calls.length = 0;
+  expect(await sent(us.rows.find((r) => r.id === 'RSV-2147').rel)).toMatchObject(['release_reservation', { p_provider: 'ProcureApp' }]);
+  calls.length = 0;
+  const { fx } = await view({ screen: 'fiscal', y: 2026 });
+  const [, args] = await sent(fx.list.find((r) => r.id === 'RSV-2147').rel);
+  expect(args.p_provider).toBeUndefined();
+});
