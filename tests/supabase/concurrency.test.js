@@ -49,6 +49,27 @@ test.skipIf(!local)('the same request sent 20 times at once is reserved once', a
   await rpc('reset_sample_data');
 });
 
+test.skipIf(!local)('10 splits at once never take more than the pool has', async () => {
+  await rpc('reset_sample_data');
+  const POOL = 'bgt_r8p5k3vd'; // 700,000 available
+  const all = await Promise.allSettled(
+    Array.from({ length: 10 }, (_, i) =>
+      rpc('split_pool', {
+        p_actor: 'accounting',
+        p_budget: POOL,
+        p_year: 2026,
+        p_lines: [{ name: 'Race ' + i, gl: 'Company A|Peak:400100', owners: [{ t: 'company', n: 'Company A' }], amt: 100000 }],
+        p_note: '',
+      }),
+    ),
+  );
+  expect(all.filter((r) => r.status === 'fulfilled').length).toBe(7);
+  const { ledger } = await rpc('get_snapshot');
+  const left = ledger.filter((e) => e.b === POOL).reduce((a, e) => a + (e.t === 'TRANSFER_OUT' ? -e.amt : e.amt), 0);
+  expect(left).toBe(0);
+  await rpc('reset_sample_data');
+});
+
 test.skipIf(!local || !publicKey)('the public key reaches nothing', async () => {
   const anon = createClient(url, publicKey, { auth: { persistSession: false } });
   expect((await anon.rpc('get_snapshot')).error).toBeTruthy();

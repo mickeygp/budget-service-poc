@@ -33,7 +33,7 @@ Error codes: `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `NAME_TAKEN`, `LOCKED` (field 
 
 | Function | Returns |
 |---|---|
-| `get_snapshot()` | `{budgets, ledger, resv, transfers, plans, adjs, adefs, years}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
+| `get_snapshot()` | `{budgets, ledger, resv, transfers, splits, plans, adjs, adefs, years}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
 | `reset_sample_data()` | `{}`. No actor. Waits for running changes; `require_role` holds the shared side of that lock. |
 
 Owners are `[{t: 'person'|'department'|'company', n}]`, attributes `[{k, v}]`, a G/L account is `Company A|D365BC:10100`, a department is `MKT, Company A`.
@@ -46,6 +46,7 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 |---|---|---|
 | `create_budget(p_actor, p_name, p_company, p_gl, p_owners jsonb, p_attrs jsonb, p_year int, p_amount numeric, p_type)` | accounting | `{id}` |
 | `update_budget(p_actor, p_budget, p_name, p_company, p_gl, p_owners jsonb, p_attrs jsonb)` | accounting | `{id}` |
+| `split_pool(p_actor, p_budget, p_year int, p_lines jsonb, p_note)` | accounting | `{id, total, budgets}` |
 | `set_budget_amount(p_actor, p_budget, p_year int, p_amount numeric, p_expected numeric, p_reason text)` | accounting | `{type, diff}` |
 | `set_budget_end(p_actor, p_budget, p_last int)`; null = continues | accounting | `{}` |
 | `reserve_budget(p_actor, p_requester, p_budget, p_year int, p_amount numeric, p_source_system, p_source_ref)` | accounting, owner | `{id, held, over, duplicate}` |
@@ -60,6 +61,9 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 | `set_year_status(p_actor, p_year int, p_status, p_ack boolean)` | accounting | `{year, status}` |
 
 - `create_budget`: `p_type` is `STANDARD` (default, also for null) or `POOL`. A pool needs an empty `p_gl`. The type never changes, and `reserve_budget` refuses a pool (`INVALID`).
+- `split_pool`: `p_lines` is `[{name, gl, owners, amt}]`. Creates one standard budget per line in the pool's company, with the pool's attributes. The year must be `OPEN` and the total at most the pool's available amount. All lines succeed or none do. The ledger gets `TRANSFER_OUT` on the pool and `TRANSFER_IN` on each new budget with the split ID (`SPL-001`) as reference. No approval.
+- The snapshot has `splits`, newest first: `{id, b, y, at, by, note?, lines: [{b, amt}]}`; `b` is the pool, and `b` in a line is the new budget.
+- After the first split `update_budget` keeps the pool's name and company (`LOCKED`).
 - `set_budget_amount`: `p_amount` is the new base amount (ALLOCATE + ADJUST, without transfers), 0 allowed. `p_expected` is the base the user saw; `STALE` if it changed.
 - `reserve_budget`: the requester must be an owner; the `owner` role may only act for itself. Same system + reference returns the first reservation with `duplicate: true` and reserves nothing.
 - `settle_reservation`: only `HELD`, year `OPEN` or `CLOSING`, actual above the held amount is refused (`INVALID`).

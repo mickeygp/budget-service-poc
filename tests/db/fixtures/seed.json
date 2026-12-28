@@ -297,6 +297,50 @@
      "v": "OPEX"
     }
    ]
+  },
+  {
+   "id": "bgt_r8p5k3vd",
+   "type": "POOL",
+   "co": "Company A",
+   "name": "Office relocation",
+   "owners": [
+    {
+     "t": "department",
+     "n": "OPS, Company A"
+    }
+   ],
+   "attrs": [
+    {
+     "k": "category",
+     "v": ""
+    },
+    {
+     "k": "costType",
+     "v": ""
+    }
+   ]
+  },
+  {
+   "id": "bgt_n6j2f9sw",
+   "co": "Company A",
+   "name": "Relocation movers",
+   "gl": "Company A|Peak:400100",
+   "owners": [
+    {
+     "t": "department",
+     "n": "OPS, Company A"
+    }
+   ],
+   "attrs": [
+    {
+     "k": "category",
+     "v": ""
+    },
+    {
+     "k": "costType",
+     "v": ""
+    }
+   ]
   }
  ],
  "ledger": [
@@ -1010,6 +1054,33 @@
    "amt": 50000,
    "ref": "TRF-013",
    "by": "Wipa Chanpen"
+  },
+  {
+   "at": "2026-06-01 09:00",
+   "b": "bgt_r8p5k3vd",
+   "y": 2026,
+   "t": "ALLOCATE",
+   "amt": 1000000,
+   "ref": "FY2026",
+   "by": "Natcha Srisuk"
+  },
+  {
+   "at": "2026-07-15 10:30",
+   "b": "bgt_r8p5k3vd",
+   "y": 2026,
+   "t": "TRANSFER_OUT",
+   "amt": 300000,
+   "ref": "SPL-001",
+   "by": "Natcha Srisuk"
+  },
+  {
+   "at": "2026-07-15 10:30",
+   "b": "bgt_n6j2f9sw",
+   "y": 2026,
+   "t": "TRANSFER_IN",
+   "amt": 300000,
+   "ref": "SPL-001",
+   "by": "Natcha Srisuk"
   }
  ],
  "resv": [
@@ -1816,5 +1887,21 @@
   "2025": "CLOSED",
   "2026": "OPEN",
   "2027": "OPEN"
- }
+ },
+ "splits": [
+  {
+   "id": "SPL-001",
+   "b": "bgt_r8p5k3vd",
+   "y": 2026,
+   "at": "2026-07-15",
+   "by": "Natcha Srisuk",
+   "note": "Mover selected",
+   "lines": [
+    {
+     "b": "bgt_n6j2f9sw",
+     "amt": 300000
+    }
+   ]
+  }
+ ]
 }

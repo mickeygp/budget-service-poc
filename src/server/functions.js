@@ -5,6 +5,7 @@ export const FUNCTIONS = {
   reset_sample_data: [],
   create_budget: ['p_actor', 'p_name', 'p_company', 'p_gl', 'p_owners', 'p_attrs', 'p_year', 'p_amount', 'p_type'],
   update_budget: ['p_actor', 'p_budget', 'p_name', 'p_company', 'p_gl', 'p_owners', 'p_attrs'],
+  split_pool: ['p_actor', 'p_budget', 'p_year', 'p_lines', 'p_note'],
   set_budget_amount: ['p_actor', 'p_budget', 'p_year', 'p_amount', 'p_expected', 'p_reason'],
   set_budget_end: ['p_actor', 'p_budget', 'p_last'],
   reserve_budget: ['p_actor', 'p_requester', 'p_budget', 'p_year', 'p_amount', 'p_source_system', 'p_source_ref'],

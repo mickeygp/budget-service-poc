@@ -43,7 +43,15 @@ test('a pool has an amount and no G/L account', async () => {
 });
 
 test('the type and the G/L account must match', async () => {
-  const args = { ...acc, p_name: 'X', p_company: 'Company A', p_owners: J(OPS), p_attrs: '[]', p_year: 2026, p_amount: 1 };
+  const args = {
+    ...acc,
+    p_name: 'X',
+    p_company: 'Company A',
+    p_owners: J(OPS),
+    p_attrs: '[]',
+    p_year: 2026,
+    p_amount: 1,
+  };
   await refused('create_budget', { ...args, p_gl: null, p_type: 'STANDARD' }, 'INVALID');
   await refused('create_budget', { ...args, p_gl: null, p_type: null }, 'INVALID');
   await refused('create_budget', { ...args, p_gl: FREIGHT, p_type: 'POOL' }, 'INVALID');
@@ -84,8 +92,172 @@ test('an owner cannot reserve from a pool', async () => {
 
 test('a pool can be edited but never gets a G/L account', async () => {
   const id = await make();
-  const args = { ...acc, p_budget: id, p_company: 'Company A', p_owners: J(OPS), p_attrs: '[]' };
+  const args = {
+    ...acc,
+    p_budget: id,
+    p_company: 'Company A',
+    p_owners: J(OPS),
+    p_attrs: '[]',
+  };
   await t.rpc('update_budget', { ...args, p_name: 'Project Y', p_gl: '' });
   expect((await budget(id)).name).toBe('Project Y');
   await refused('update_budget', { ...args, p_name: 'Project Y', p_gl: FREIGHT }, 'INVALID');
+});
+
+const line = (name, amt, o = {}) => ({
+  name,
+  gl: FREIGHT,
+  owners: OPS,
+  amt,
+  ...o,
+});
+const split = (id, lines, o = {}) => ({
+  ...acc,
+  p_budget: id,
+  p_year: 2026,
+  p_lines: J(lines),
+  p_note: '',
+  ...o,
+});
+
+test('a split creates budgets, moves the money and keeps the total', async () => {
+  const id = await make({ p_attrs: J([{ k: 'costType', v: 'OPEX' }]) });
+  const r = await t.rpc(
+    'split_pool',
+    split(id, [line('Movers', 300000), line('Storage', 250000)], {
+      p_note: 'Quotes in',
+    }),
+  );
+  expect(r.id).toMatch(/^SPL-\d{3,}$/);
+  expect(r.total).toBe(550000);
+  expect((await t.bal(id, 2026)).available).toBe(450000);
+  expect((await t.bal(r.budgets[0], 2026)).available).toBe(300000);
+  expect((await t.bal(r.budgets[1], 2026)).available).toBe(250000);
+  const s = await t.snap();
+  expect(s.splits[0]).toMatchObject({
+    id: r.id,
+    b: id,
+    y: 2026,
+    by: 'Natcha Srisuk',
+    note: 'Quotes in',
+    lines: [
+      { b: r.budgets[0], amt: 300000 },
+      { b: r.budgets[1], amt: 250000 },
+    ],
+  });
+  expect(await budget(r.budgets[0])).toMatchObject({
+    name: 'Movers',
+    co: 'Company A',
+    gl: FREIGHT,
+    owners: OPS,
+  });
+  expect((await budget(r.budgets[0])).attrs).toContainEqual({
+    k: 'costType',
+    v: 'OPEX',
+  });
+  expect(
+    s.ledger
+      .filter((e) => e.ref === r.id)
+      .map((e) => e.t)
+      .sort(),
+  ).toEqual(['TRANSFER_IN', 'TRANSFER_IN', 'TRANSFER_OUT', 'TRANSFER_OUT']);
+});
+
+test('a new budget can be used at once', async () => {
+  const r = await t.rpc('split_pool', split(await make(), [line('Movers', 100)]));
+  expect(
+    await t.rpc('reserve_budget', {
+      ...acc,
+      p_requester: 'Kitti Saengthong',
+      p_budget: r.budgets[0],
+      p_year: 2026,
+      p_amount: 100,
+      p_source_system: 'Test',
+      p_source_ref: 'P-2',
+    }),
+  ).toMatchObject({ held: 100, over: 0 });
+});
+
+test('a refused split leaves no trace', async () => {
+  const id = await make();
+  const bad = [
+    [split(id, [line('A', 600000), line('B', 400001)]), 'INSUFFICIENT'],
+    [split(id, []), 'INVALID'],
+    [split(id, [line('A', 0)]), 'INVALID'],
+    [split(id, [line('A', 1, { gl: '' })]), 'INVALID'],
+    [split(id, [line('A', 1, { gl: 'Company B|Peak:400100' })]), 'INVALID'],
+    [split(id, [line('A', 1, { owners: [] })]), 'INVALID'],
+    [split(id, [line('A', 1), line(' a ', 1)]), 'NAME_TAKEN'],
+    [split(id, [line('Project X', 1)]), 'NAME_TAKEN'],
+    [split('bgt_m0a7x4jp', [line('A', 1)]), 'INVALID'], // not a pool
+    [split(id, [line('A', 1)], { p_year: 2025 }), 'YEAR_NOT_OPEN'],
+  ];
+  for (const [args, code] of bad) await refused('split_pool', args, code);
+  for (const p_actor of ['manager-mkt', 'owner', 'approver', 'viewer'])
+    await refused('split_pool', split(id, [line('A', 1)], { p_actor }), 'FORBIDDEN');
+});
+
+test('the same split sent twice moves the money once', async () => {
+  const id = await make();
+  await t.rpc('split_pool', split(id, [line('Movers', 100)]));
+  await refused('split_pool', split(id, [line('Movers', 100)]), 'NAME_TAKEN');
+});
+
+test('satang add up exactly', async () => {
+  const id = await make({ p_amount: 0.3 });
+  await t.rpc('split_pool', split(id, [line('A', 0.1), line('B', 0.2)]));
+  expect((await t.bal(id, 2026)).available).toBe(0);
+  await refused('split_pool', split(id, [line('C', 0.01)]), 'INSUFFICIENT');
+});
+
+test('a split uses only the money of its year', async () => {
+  const id = await make({ p_amount: 100 });
+  await t.rpc('set_budget_amount', {
+    ...acc,
+    p_budget: id,
+    p_year: 2027,
+    p_amount: 900,
+    p_expected: 0,
+    p_reason: '',
+  });
+  await refused('split_pool', split(id, [line('A', 101)]), 'INSUFFICIENT');
+});
+
+test('a pending transfer cannot take money that was split meanwhile', async () => {
+  const id = await make({ p_amount: 100 });
+  const tr = await t.rpc('create_transfer', {
+    ...acc,
+    p_from: id,
+    p_to: 'bgt_m0a7x4jp',
+    p_year: 2026,
+    p_amount: 60,
+    p_reason: 'x',
+  });
+  await t.rpc('split_pool', split(id, [line('A', 50)]));
+  await refused('approve_transfer', { p_actor: 'approver', p_transfer: tr.id, p_note: '' }, 'INSUFFICIENT');
+});
+
+test('after a split the pool keeps its name, company and used amount', async () => {
+  const id = await make();
+  await t.rpc('split_pool', split(id, [line('A', 600000)]));
+  const args = { ...acc, p_budget: id, p_gl: '', p_attrs: '[]' };
+  await refused('update_budget', { ...args, p_name: 'Other', p_company: 'Company A', p_owners: J(OPS) }, 'LOCKED');
+  await t.rpc('update_budget', {
+    ...args,
+    p_name: 'Project X',
+    p_company: 'Company A',
+    p_owners: J([{ t: 'company', n: 'Company A' }]),
+  });
+  await refused(
+    'set_budget_amount',
+    {
+      ...acc,
+      p_budget: id,
+      p_year: 2026,
+      p_amount: 599999,
+      p_expected: 1000000,
+      p_reason: '',
+    },
+    'INSUFFICIENT',
+  );
 });

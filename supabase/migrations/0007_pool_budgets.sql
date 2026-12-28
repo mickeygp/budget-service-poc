@@ -5,6 +5,32 @@ alter table budgets add column type text not null default 'STANDARD' check (type
 alter table budgets alter column gl_account_id drop not null;
 alter table budgets add constraint budgets_gl_by_type check ((type = 'POOL') = (gl_account_id is null));
 
+create sequence split_no;
+create table budget_splits (
+  id text primary key,
+  pool_id text not null references budgets,
+  year int not null references fiscal_years,
+  note text,
+  created_by text not null,
+  created_at timestamptz not null default now(),
+  seq bigint generated always as identity
+);
+create index budget_splits_pool on budget_splits (pool_id);
+
+-- The budgets that a split created. A budget comes from at most one split.
+create table budget_split_lines (
+  budget_id text primary key references budgets,
+  split_id text not null references budget_splits,
+  amount numeric(18, 2) not null check (amount > 0),
+  seq bigint generated always as identity
+);
+create index budget_split_lines_split on budget_split_lines (split_id);
+
+alter table budget_splits enable row level security;
+alter table budget_split_lines enable row level security;
+revoke all on budget_splits, budget_split_lines from public, anon, authenticated, service_role;
+revoke all on sequence split_no from public, anon, authenticated, service_role;
+
 /* ---------- budgets ---------- */
 
 -- Dropped, not replaced: a new parameter would leave the old version behind.
@@ -82,6 +108,10 @@ begin
   perform lock_budgets(array[p_budget]);
   select b.name, c.name as company, c.name || '|' || g.source || ':' || g.code as gl into o
   from budgets b join companies c on c.id = b.company_id left join gl_accounts g on g.id = b.gl_account_id where b.id = p_budget;
+  if exists (select 1 from budget_splits where pool_id = p_budget)
+    and (o.name, o.company) is distinct from (btrim(p_name), p_company) then
+    perform fail('LOCKED', 'This pool is already split, so its name and company are fixed');
+  end if;
   if exists (select 1 from reservations where budget_id = p_budget)
     and (o.name, o.company, o.gl) is distinct from (btrim(p_name), p_company, nullif(p_gl, '')) then
     perform fail('LOCKED', 'This budget is already used, so its name, company and G/L account are fixed');
@@ -137,6 +167,90 @@ begin
   return jsonb_build_object('id', r.id, 'held', r.held, 'over', r.over, 'duplicate', false);
 end $$;
 
+create or replace function set_budget_amount(p_actor text, p_budget text, p_year int, p_amount numeric, p_expected numeric, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  a actors := require_role(p_actor, 'accounting');
+  s record;
+  v_reason text := core_text(p_reason, null);
+  v_type text;
+begin
+  perform lock_year(p_year, 'OPEN', 'CLOSING');
+  perform lock_budgets(array[p_budget]);
+  perform core_check_live(p_budget, p_year);
+  if p_amount is distinct from 0 then
+    perform core_check_amount(p_amount);
+  end if;
+  select * into s from budget_balance(p_budget, p_year);
+  if s.base is distinct from p_expected then
+    perform fail('STALE', 'The amount changed to ' || trim(to_char(s.base, 'FM999,999,999,999,990')) || ' in the meantime. Check it and try again.');
+  elsif p_amount = s.base then
+    perform fail('INVALID', 'The amount is the same as before');
+  elsif s.available + p_amount - s.base < 0 then
+    perform fail('INSUFFICIENT', case when (select type from budgets where id = p_budget) = 'POOL'
+      then 'The new amount is below what was already split or transferred out'
+      else 'The new amount is below what is already reserved and consumed' end);
+  end if;
+  v_type := case when s.base = 0 then 'ALLOCATE' else 'ADJUST' end;
+  perform add_entry(p_budget, p_year, v_type, p_amount - s.base, coalesce(nullif(v_reason, ''), 'FY' || p_year), a.name);
+  return jsonb_build_object('type', v_type, 'diff', p_amount - s.base);
+end $$;
+
+/* ---------- split ---------- */
+
+-- p_lines: [{name, gl, owners: [{t, n}], amt}]. Every line becomes a standard budget of the same company.
+-- No approval: the money stays in the company and its total does not change.
+create function split_pool(p_actor text, p_budget text, p_year int, p_lines jsonb, p_note text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  a actors := require_role(p_actor, 'accounting');
+  v_note text := core_text(p_note, null);
+  p record;
+  s record;
+  l jsonb;
+  v_attrs jsonb;
+  v_amount numeric;
+  v_total numeric := 0;
+  v_split text;
+  v_budget text;
+  v_ids text[] := '{}';
+begin
+  perform plan_check_lines(p_lines);
+  if jsonb_array_length(p_lines) = 0 then
+    perform fail('INVALID', 'Add at least one budget');
+  end if;
+  perform lock_year(p_year, 'OPEN');
+  perform lock_budgets(array[p_budget]);
+  select b.type, c.name as company into p from budgets b join companies c on c.id = b.company_id where b.id = p_budget;
+  if p.type <> 'POOL' then
+    perform fail('INVALID', 'Only a pool can be split');
+  end if;
+  perform core_check_live(p_budget, p_year);
+  for l in select e from jsonb_array_elements(p_lines) e loop
+    v_amount := plan_number(l -> 'amt');
+    perform core_check_amount(v_amount);
+    v_total := v_total + v_amount;
+  end loop;
+  select * into s from budget_balance(p_budget, p_year);
+  if v_total > s.available then
+    perform fail('INSUFFICIENT', 'The pool does not have enough available');
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object('k', key, 'v', value)), '[]') into v_attrs from budget_attributes where budget_id = p_budget;
+  v_split := 'SPL-' || to_char(nextval('split_no'), 'FM9999999000');
+  insert into budget_splits (id, pool_id, year, note, created_by) values (v_split, p_budget, p_year, nullif(v_note, ''), a.name);
+  for l in select e from jsonb_array_elements(p_lines) with ordinality t (e, i) order by i loop
+    v_amount := plan_number(l -> 'amt');
+    v_budget := new_budget_id();
+    perform core_save_details(v_budget, l ->> 'name', p.company, l ->> 'gl', l -> 'owners', v_attrs, true);
+    insert into budget_split_lines (budget_id, split_id, amount) values (v_budget, v_split, v_amount);
+    perform add_entry(p_budget, p_year, 'TRANSFER_OUT', v_amount, v_split, a.name);
+    perform add_entry(v_budget, p_year, 'TRANSFER_IN', v_amount, v_split, a.name);
+    v_ids := v_ids || v_budget;
+  end loop;
+  return jsonb_build_object('id', v_split, 'total', v_total, 'budgets', to_jsonb(v_ids));
+end $$;
+
 /* ---------- snapshot ---------- */
 
 create or replace function get_snapshot() returns jsonb
@@ -179,6 +293,12 @@ language sql stable security definer set search_path = public, pg_temp as $$
         'id', id, 'from', from_budget_id, 'to', to_budget_id, 'y', year, 'amt', amount, 'reason', reason, 'st', status,
         'by', requested_by, 'at', dt(requested_at), 'dBy', decided_by, 'dAt', ts(decided_at), 'dNote', decision_note)) order by seq desc), '[]')
       from transfers),
+    'splits', (
+      select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+        'id', x.id, 'b', x.pool_id, 'y', x.year, 'at', dt(x.created_at), 'by', x.created_by, 'note', x.note, 'lines', (
+          select jsonb_agg(jsonb_build_object('b', l.budget_id, 'amt', l.amount) order by l.seq)
+          from budget_split_lines l where l.split_id = x.id))) order by x.seq desc), '[]')
+      from budget_splits x),
     'plans', (
       select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
         'id', x.id, 'y', x.year, 'co', c.name, 'dept', d.code, 'by', x.created_by, 'st', x.status, 'at', coalesce(dt(x.submitted_at), ''),
@@ -206,8 +326,137 @@ language sql stable security definer set search_path = public, pg_temp as $$
   )
 $$;
 
+/* ---------- sample data ---------- */
+
+create or replace function reset_sample_data() returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  s jsonb := sample_data();
+  x jsonb;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('reset', 0));
+  perform set_config('app.resetting', 'on', true);
+  -- Not truncate: someone who opens the page during a reset must see the old data, not empty tables.
+  -- "where true" because Supabase refuses a delete without a condition.
+  delete from adjustment_versions where true;
+  delete from adjustments where true;
+  delete from plan_versions where true;
+  delete from plans where true;
+  delete from transfers where true;
+  delete from reservations where true;
+  delete from ledger_entries where true;
+  delete from budget_split_lines where true;
+  delete from budget_splits where true;
+  delete from budget_attributes where true;
+  delete from budget_owners where true;
+  delete from budgets where true;
+  delete from attribute_definitions where true;
+  delete from fiscal_years where true;
+  delete from actor_scopes where true;
+  delete from actors where true;
+  delete from gl_accounts where true;
+  delete from people where true;
+  delete from departments where true;
+  delete from companies where true;
+  perform set_config('app.resetting', 'off', true);
+
+  insert into companies (id, name) select v ->> 'id', v ->> 'name' from jsonb_array_elements(s -> 'companies') with ordinality t (v, i) order by i;
+  insert into departments (id, company_id, code)
+    select v ->> 'id', c.id, v ->> 'code' from jsonb_array_elements(s -> 'departments') with ordinality t (v, i)
+    join companies c on c.name = v ->> 'company' order by i;
+  insert into people (id, name, department_id)
+    select v ->> 'id', v ->> 'name', d.id from jsonb_array_elements(s -> 'people') with ordinality t (v, i)
+    join (departments d join companies c on c.id = d.company_id) on d.code || ', ' || c.name = v ->> 'department' order by i;
+  insert into gl_accounts (id, company_id, source, code, name)
+    select c.id || ':' || (v ->> 'source') || ':' || (v ->> 'code'), c.id, v ->> 'source', v ->> 'code', v ->> 'name'
+    from jsonb_array_elements(s -> 'gl') v join companies c on c.name = v ->> 'company';
+  insert into actors (id, role, name) select v ->> 'id', v ->> 'role', v ->> 'name' from jsonb_array_elements(s -> 'actors') v;
+  insert into actor_scopes (actor_id, department_id)
+    select v ->> 'id', d.id from jsonb_array_elements(s -> 'actors') v, jsonb_array_elements_text(v -> 'scopes') n
+    join (departments d join companies c on c.id = d.company_id) on d.code || ', ' || c.name = n;
+  insert into fiscal_years (year, status) select key::int, value from jsonb_each_text(s -> 'years');
+  insert into attribute_definitions (key, type, options, is_default, is_external)
+    select v ->> 'k', v ->> 'type',
+      case when v ? 'ext' then '{}' else array(select jsonb_array_elements_text(v -> 'opts')) end,
+      coalesce((v ->> 'sys')::boolean, false), coalesce((v ->> 'ext')::boolean, false)
+    from jsonb_array_elements(s -> 'adefs') with ordinality t (v, i) order by i;
+
+  for x in select v from jsonb_array_elements(s -> 'budgets') with ordinality t (v, i) order by i loop
+    insert into budgets (id, name, company_id, gl_account_id, type)
+      select x ->> 'id', x ->> 'name', c.id, g.id, coalesce(x ->> 'type', 'STANDARD') from companies c
+      left join gl_accounts g on g.company_id = c.id and c.name || '|' || g.source || ':' || g.code = x ->> 'gl'
+      where c.name = x ->> 'co';
+    perform set_owners(x ->> 'id', x -> 'owners');
+    perform set_attributes(x ->> 'id', x -> 'attrs');
+  end loop;
+
+  insert into ledger_entries (at, budget_id, year, type, amount, ref, actor)
+    select bkk(v ->> 'at'), v ->> 'b', (v ->> 'y')::int, v ->> 't', (v ->> 'amt')::numeric, v ->> 'ref', v ->> 'by'
+    from jsonb_array_elements(s -> 'ledger') with ordinality t (v, i) order by i;
+  insert into reservations (id, budget_id, year, amount, held, over, actual, status, source_system, source_ref, requester, currency_note, requested_at)
+    select v ->> 'id', v ->> 'b', (v ->> 'y')::int, (v ->> 'amt')::numeric, (v ->> 'held')::numeric, (v ->> 'over')::numeric,
+      (v ->> 'act')::numeric, v ->> 'st', v ->> 'sys', v ->> 'ref', v ->> 'by', v ->> 'fx', bkk(v ->> 'at')
+    from jsonb_array_elements(s -> 'resv') with ordinality t (v, i) order by i;
+  insert into transfers (id, from_budget_id, to_budget_id, year, amount, reason, status, requested_by, requested_at, decided_by, decided_at, decision_note)
+    select v ->> 'id', v ->> 'from', v ->> 'to', (v ->> 'y')::int, (v ->> 'amt')::numeric, v ->> 'reason', v ->> 'st', v ->> 'by',
+      bkk(v ->> 'at'), v ->> 'dBy', bkk(v ->> 'dAt'), v ->> 'dNote'
+    from jsonb_array_elements(s -> 'transfers') with ordinality t (v, i) order by i desc;
+
+  insert into budget_splits (id, pool_id, year, note, created_by, created_at)
+    select v ->> 'id', v ->> 'b', (v ->> 'y')::int, v ->> 'note', v ->> 'by', bkk(v ->> 'at')
+    from jsonb_array_elements(s -> 'splits') with ordinality t (v, i) order by i desc;
+  insert into budget_split_lines (budget_id, split_id, amount)
+    select n ->> 'b', v ->> 'id', (n ->> 'amt')::numeric
+    from jsonb_array_elements(s -> 'splits') v, jsonb_array_elements(v -> 'lines') with ordinality t (n, i) order by i;
+
+  insert into plans (id, department_id, year, status, lines, created_by, submitted_at, decided_by, decided_at, note)
+    select v ->> 'id', d.id, (v ->> 'y')::int, v ->> 'st', v -> 'lines', v ->> 'by', bkk(v ->> 'at'), v ->> 'dBy', bkk(v ->> 'dAt'), v ->> 'note'
+    from jsonb_array_elements(s -> 'plans') with ordinality t (v, i)
+    join (departments d join companies c on c.id = d.company_id) on d.code = v ->> 'dept' and c.name = v ->> 'co' order by i;
+  insert into plan_versions (plan_id, number, submitted_at, submitted_by, lines, reason, status, decided_by, decided_at, note)
+    select v ->> 'id', (n ->> 'n')::int, bkk(n ->> 'at'), n ->> 'by', n -> 'lines', n ->> 'reason', n ->> 'st', n ->> 'dBy', bkk(n ->> 'dAt'), n ->> 'note'
+    from jsonb_array_elements(s -> 'plans') v, jsonb_array_elements(v -> 'vers') n;
+  insert into adjustments (id, department_id, year, reason, status, lines, created_by, submitted_at, decided_by, decided_at, note)
+    select v ->> 'id', d.id, (v ->> 'y')::int, v ->> 'reason', v ->> 'st', v -> 'lines', v ->> 'by', bkk(v ->> 'at'), v ->> 'dBy', bkk(v ->> 'dAt'), v ->> 'dNote'
+    from jsonb_array_elements(s -> 'adjs') with ordinality t (v, i)
+    join (departments d join companies c on c.id = d.company_id) on d.code = v ->> 'dept' and c.name = v ->> 'co' order by i;
+  insert into adjustment_versions (adjustment_id, number, submitted_at, submitted_by, lines, reason, status, decided_by, decided_at, note)
+    select v ->> 'id', (n ->> 'n')::int, bkk(n ->> 'at'), n ->> 'by', n -> 'lines', n ->> 'reason', n ->> 'st', n ->> 'dBy', bkk(n ->> 'dAt'), n ->> 'note'
+    from jsonb_array_elements(s -> 'adjs') v, jsonb_array_elements(v -> 'vers') n;
+
+  perform setval('reservation_no', (select max(substr(id, 5)::int) from reservations));
+  perform setval('transfer_no', (select max(substr(id, 5)::int) from transfers));
+  perform setval('split_no', (select max(substr(id, 5)::int) from budget_splits));
+  perform setval('plan_no', (select max(substr(id, 5)::int) from plans));
+  perform setval('adjustment_no', (select max(substr(id, 5)::int) from adjustments));
+  return '{}';
+end $$;
+
+alter function sample_data() rename to sample_data_0006;
+create function sample_data() returns jsonb language sql immutable set search_path = public, pg_temp as $$
+  select s || jsonb_build_object(
+    'budgets', (s -> 'budgets') || '[
+      {"id": "bgt_r8p5k3vd", "type": "POOL", "co": "Company A", "name": "Office relocation",
+        "owners": [{"t": "department", "n": "OPS, Company A"}], "attrs": []},
+      {"id": "bgt_n6j2f9sw", "co": "Company A", "name": "Relocation movers", "gl": "Company A|Peak:400100",
+        "owners": [{"t": "department", "n": "OPS, Company A"}], "attrs": []}
+    ]',
+    'ledger', (s -> 'ledger') || '[
+      {"at": "2026-06-01 09:00", "b": "bgt_r8p5k3vd", "y": 2026, "t": "ALLOCATE", "amt": 1000000, "ref": "FY2026", "by": "Natcha Srisuk"},
+      {"at": "2026-07-15 10:30", "b": "bgt_r8p5k3vd", "y": 2026, "t": "TRANSFER_OUT", "amt": 300000, "ref": "SPL-001", "by": "Natcha Srisuk"},
+      {"at": "2026-07-15 10:30", "b": "bgt_n6j2f9sw", "y": 2026, "t": "TRANSFER_IN", "amt": 300000, "ref": "SPL-001", "by": "Natcha Srisuk"}
+    ]',
+    'splits', '[
+      {"id": "SPL-001", "b": "bgt_r8p5k3vd", "y": 2026, "at": "2026-07-15 10:30", "by": "Natcha Srisuk", "note": "Mover selected",
+        "lines": [{"b": "bgt_n6j2f9sw", "amt": 300000}]}
+    ]'::jsonb)
+  from sample_data_0006() s
+$$;
+
 /* ---------- privileges ---------- */
 
 revoke all on function create_budget(text, text, text, text, jsonb, jsonb, int, numeric, text) from public, anon, authenticated, service_role;
 revoke all on function core_save_details(text, text, text, text, jsonb, jsonb, boolean, text) from public, anon, authenticated, service_role;
+revoke all on function split_pool(text, text, int, jsonb, text), sample_data() from public, anon, authenticated, service_role;
+grant execute on function split_pool(text, text, int, jsonb, text) to service_role;
 grant execute on function create_budget(text, text, text, text, jsonb, jsonb, int, numeric, text) to service_role;
