@@ -49,6 +49,10 @@ Consumer systems ──► Budget Service ──► Adapter ──► D365BC / P
 | คำ | ความหมาย |
 |---|---|
 | Amount | ยอดงบของปีนั้น |
+| Provider | ระบบที่ส่งคำขอมา เช่น ProcureApp หรือ ERP ที่ส่งยอดจริงกลับมา |
+| Provider ID | ID ของคำขอที่ provider สร้างเอง |
+| Request ID | เลข reservation (`RSV-…`) ที่ Budget Service สร้างและคืนให้ provider ใช้อ้างอิงต่อ |
+| Usage / Log | Usage คือใครขอตัดงบเท่าไร 1 แถวต่อ 1 คำขอ ส่วน log คือทุก action ที่เกิดขึ้น |
 | Reserve | กันเงินไว้ก่อนใช้จริง |
 | Settle | ปิดรายการจองด้วยยอดจริง: `CONSUME` ตามจริง และ `RELEASE` ส่วนที่เหลือ เช่น จอง 200,000 ใช้จริง 195,000 คืน 5,000 |
 | Release | คืนเงินที่จองกลับเข้างบ เพราะยกเลิกหรือใช้ไม่หมด |
@@ -63,8 +67,9 @@ Consumer systems ──► Budget Service ──► Adapter ──► D365BC / P
 Budget              id (uid), type STANDARD | POOL, name, companyId, glAccountId?, owners[], attributes{}, lastYear?
 YearlyAmount        budgetId + year (ยอดคำนวณจาก ledger)
 LedgerEntry         append-only: ALLOCATE | ADJUST | TRANSFER_IN | TRANSFER_OUT
-                                 | RESERVE | RELEASE | CONSUME
-Reservation         budgetId, year, amount, held, over, status, sourceSystem, sourceRef, requester
+                                 | RESERVE | RELEASE | CONSUME, note?
+Reservation         budgetId, year, amount, held, over, status, sourceSystem (provider), sourceRef (provider ID),
+                    type, note?, requester
 Transfer            from, to, year, amount, reason, status, decision
 Split               pool, year, note, lines[] (งบใหม่ + ยอด)
 Plan                company, department, year, lines[], versions[], status
@@ -138,7 +143,22 @@ Available = Amount − Reserved − Consumed
 4. Actual กลับมา: `CONSUME` และ `RELEASE` ส่วนที่เหลือ สถานะ `SETTLED`
 
 ตัดงบตาม **budget year ของ reservation** ไม่ดู posting date **[ยืนยัน]**
-คำขอซ้ำจาก `sourceSystem + sourceRef` เดิมต้องไม่จองซ้ำ
+
+**ข้อมูลจาก provider**
+
+- เนื้อหาของเอกสาร เช่น PR เป็นเรื่องของ provider ระบบนี้รู้แค่ว่าขอ reserve เท่าไร **[ยืนยัน]**
+- Provider ส่ง provider, provider ID, type, requester, budget, ปี, ยอด และ note (ไม่บังคับ) ไม่มีช่อง description **[ยืนยัน]**
+- รายการ provider และ type คุมที่ app (`src/sources.js`) ไม่คุมที่ database **[ยืนยัน]**
+- `provider + provider ID` ห้ามซ้ำ ส่งซ้ำด้วย budget, ปี และยอดเดิมต้องไม่จองซ้ำ ถ้าต่างไปให้ปฏิเสธ (`CONFLICT`) และใช้ update แทน **[สมมติ]**
+- 1 provider ID ต่อ 1 การจอง ถ้าใช้หลาย budget หรือจองใหม่หลัง release ต้องใช้ ID ใหม่ **[สมมติ]**
+
+**Update**
+
+- Provider เปลี่ยนยอดที่จองไว้ได้ **[ยืนยัน]** โดยส่งยอดรวมใหม่กับ note ระบบจองเพิ่มหรือคืนเฉพาะส่วนต่าง ส่วนที่งบไม่พอรอ Approver
+- ลดยอด: ลดส่วนที่รอ approve ก่อน แล้วจึงคืนเข้างบ
+- แก้ได้เฉพาะ `HELD` และ `PENDING_APPROVAL` ปีที่ `CLOSING` ลดได้อย่างเดียว **[สมมติ]**
+- เปลี่ยน budget, ปี หรือ requester ไม่ได้ ให้ release แล้วจองใหม่ **[สมมติ]**
+- ถ้ายอดเปลี่ยนระหว่างที่ Approver เปิดดูอยู่ การ approve จะถูกปฏิเสธ (`STALE`) **[สมมติ]**
 
 ### สร้างและเปลี่ยนยอด
 
@@ -208,7 +228,7 @@ Available = Amount − Reserved − Consumed
 | Split | แตก Pool เป็นหลายงบ เปิดจากหน้า detail ของ Pool |
 | Create / Edit budget | เลือก type, Company แล้วจึงเลือก source และ G/L account ของ company นั้น (Pool ไม่มี G/L) |
 | Plan budget, Adjust budget | List, edit, review, view และ Versions |
-| History | แยก tab **Use** และ **Transfer** (รวม Split) |
+| History | แยก tab **Use** (1 แถวต่อ 1 คำขอ ยอดล่าสุด), **Log** (ทุก action) และ **Transfer** (รวม Split) Use และ Log filter ตาม provider กับ type ได้ |
 | Transfer, Approval inbox, Fiscal year, Prepare next year, Attributes | ตาม flow ด้านบน |
 | Try a budget | หน้าทดสอบ แทน consumer system |
 
@@ -250,6 +270,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | `src/app/layout.jsx`, `src/app/page.jsx` | จุดเริ่มของ Next.js: metadata, font และหน้าเดียวของ app |
 | `supabase/migrations/` | table, business rule และข้อมูลตัวอย่าง |
 | `src/server/` | ต่อ database และ Server Action (`functions.js` คือรายชื่อ function ที่เรียกได้) |
+| `src/sources.js` | รายการ provider และ type ที่ใช้ได้ เช็กที่ server ก่อนเรียก database |
 | `src/snapshot.js` | รวมข้อมูลใหม่จาก server กับ draft ที่กำลังพิมพ์ |
 | `src/split.js`, `src/SplitPool.jsx` | การเช็กและยอดของ Pool กับหน้า Split |
 | `src/replay.js` | ช่วงวันและการตัด ledger ตามวันของ Budget Summary |
@@ -297,7 +318,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 ควรได้คำตอบก่อนทำ API:
 
 1. Actual สูงกว่ายอดที่จอง: หักตามจริงเลย หรือต้อง approve ส่วนเกินก่อน? POC block ไว้
-2. D365BC และ Peak ส่ง reservation ID กลับมาพร้อม actual ได้ไหม? ถ้าไม่ได้จะจับคู่อย่างไร?
+2. D365BC และ Peak ส่ง request ID (`RSV-…`) กลับมาพร้อม actual ได้ไหม? ถ้าไม่ได้จะจับคู่อย่างไร?
 3. ยอดใน Plan และ Adjust จบที่ Accounting หรือต้องผ่าน Approver อีกชั้น?
 4. รายการใช้จ่ายสกุลอื่นใช้ rate วันจองหรือวัน settle และส่วนต่าง FX ตัดงบไหม?
 5. Approval matrix ตามยอดเงินเป็นอย่างไร? ตอนนี้ mock

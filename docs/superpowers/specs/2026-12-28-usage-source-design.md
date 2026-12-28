@@ -73,7 +73,7 @@ Ledger ยังเป็น append-only การ update เพิ่มแถ�
 
 ## 5. หน้าจอ
 
-- **History (tab Use):** แสดง provider, type, providerId, requestId, requestor และ note เพิ่ม filter ตาม provider กับ type
+- **History:** แยก usage ออกจาก log เพราะเป็นคนละเรื่อง **[ยืนยัน]** tab **Use** มี 1 แถวต่อ 1 คำขอ แสดงยอดล่าสุดและไม่แสดงการ update ส่วน tab **Log** มีทุก action ทั้งสอง tab แสดง provider, type, providerId, requestId, requestor และ note และ filter ตาม provider กับ type ได้ **[เสนอ]**
 - **Budget detail, Approval, Budget Summary และ Excel:** แสดงข้อมูลชุดเดียวกัน
 - **Try a budget:** เลือก provider กับ type, ใส่ providerId กับ note และ update ยอดของรายการที่ยังไม่จบได้
 
