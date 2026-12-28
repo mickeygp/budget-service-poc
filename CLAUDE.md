@@ -155,7 +155,6 @@ Available = Amount − Reserved − Consumed
 - ทำได้เฉพาะปีที่ `OPEN` และรวมกันไม่เกิน Available ของ Pool
 - งบใหม่ใช้ owners และ attributes ของ Pool เป็นค่าเริ่มต้น แก้ owners ได้ตอน Split **[สมมติ]**
 - Owner ของ Pool ใช้เงินไม่ได้ แต่กำหนดว่าใครเห็น Pool **[สมมติ]**
-- Accounting approve งบใหม่ใน Plan เป็น Pool ได้ Manager ยังเลือกเองไม่ได้ **[สมมติ]**
 - ยอดปีก่อนใน Prepare next year และ Plan เป็นยอดหลัง Split จึงไม่นับซ้ำ **[สมมติ]**
 - เงินที่งบได้จาก Split นับเป็นยอดตั้งต้นของงบนั้น ตอนเปลี่ยนยอดและ Adjust จึงแก้จากยอดนี้ได้ **[สมมติ]**
 - ยังไม่มีการยกเลิก Split ถ้าแตกผิดให้ใช้ Transfer ย้ายกลับ
@@ -164,7 +163,8 @@ Available = Amount − Reserved − Consumed
 
 - Manager สร้างคำขอหลาย budget ในใบเดียว → Accounting approve → ระบบสร้าง budget จริงและตั้งยอด **[ยืนยัน]**
 - เริ่มจากงบปีก่อนได้: ยอดเดิม, ยอดที่ใช้จริง หรือ ±%
-- งบใหม่ต้องมีเหตุผล ส่วน type และ G/L account ให้ Accounting เลือกตอน approve
+- งบใหม่ต้องมีเหตุผล คนขอเป็นคนเลือก type (Standard หรือ Pool) **[ยืนยัน]** Accounting เห็นแต่แก้ไม่ได้ ถ้าไม่เห็นด้วยให้ส่งกลับ **[สมมติ]**
+- Cost type (OPEX/CAPEX) Accounting เป็นคนกำหนด **[ยืนยัน]** เลือกตอน approve พร้อม G/L account คนขอไม่เห็นช่องนี้ และไม่บังคับใส่ **[สมมติ]**
 - งบใหม่ได้แผนกในคำขอเป็น owner
 
 ### Adjust budget (แก้กลางปี)

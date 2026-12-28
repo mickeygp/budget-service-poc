@@ -77,3 +77,24 @@ test('the fiscal year page names the pools that still have money', async () => {
   ]);
   expect(pools.text).toContain('2 pools still have 1,300,000 THB');
 });
+
+test('a new plan line shows the type from the requester and the cost type from Accounting', async () => {
+  const mgr = { p_actor: 'manager-mkt' };
+  const p_lines = J([
+    { id: 1, name: 'Expo', cat: 'Advertising', type: 'POOL', amt: 5, reason: 'x' },
+    { id: 2, name: 'Ads', cat: 'Advertising', amt: 5, reason: 'x' },
+  ]);
+  const { id } = await t.rpc('create_plan', { ...mgr, p_company: 'Company A', p_year: 2027, p_lines });
+  const edit = (await view({ role: 'manager-mkt', screen: 'plan', plId: id })).pl.lines;
+  expect(edit.map((l) => [l.type, l.cc])).toEqual([
+    ['POOL', 'Pool · Advertising'],
+    ['STANDARD', 'Standard · Advertising'],
+  ]);
+  await t.rpc('submit_plan', { ...mgr, p_plan: id, p_lines });
+  const { pl } = await view({ screen: 'plan', plId: id });
+  expect(pl.lines.map((l) => [l.isPool, l.cost])).toEqual([
+    [true, ''],
+    [false, ''],
+  ]);
+  expect(pl.costs.map((c) => c.o)).toEqual(['OPEX', 'CAPEX']);
+});

@@ -88,7 +88,7 @@ Advertising         TRANSFER_IN     250,000   SPL-001
 
 ### Plan budget และ Adjust budget
 
-- ตอน approve Plan งบใหม่แต่ละรายการ Accounting เลือก type ได้ ค่าเริ่มต้นคือ Standard ถ้าเลือก Pool ไม่ต้องเลือก G/L **[เสนอ]**
+- คนขอเลือก type ของงบใหม่ใน Plan ค่าเริ่มต้นคือ Standard ถ้าเป็น Pool ตอน approve ไม่ต้องเลือก G/L ส่วน cost type Accounting เลือกตอน approve **[ยืนยัน]**
 - Manager ยังไม่เห็นช่อง type ให้เขียนไว้ในเหตุผลแทน **[เสนอ]**
 - Adjust ใช้กับ Pool ได้ แต่ลดต่ำกว่ายอดที่ Split ไปแล้วไม่ได้
 
@@ -146,6 +146,6 @@ Note (optional)
 - Role อื่นนอกจาก Accounting ทำ Split ไม่ได้
 - จองจากงบที่เพิ่งแตกออกมาได้
 - ลดยอด Pool ต่ำกว่าที่ Split ไปแล้วไม่ได้
-- Approve Plan โดยเลือกงบใหม่เป็น Pool ได้
+- ขอ Plan โดยเลือกงบใหม่เป็น Pool แล้ว approve ได้
 - Pool แสดงใน list, Summary และ export และยอดรวมตรงกับ ledger
 - `bun run test` และ `bun run build` ผ่าน และลองสลับ role ตาม checklist ใน `CLAUDE.md`

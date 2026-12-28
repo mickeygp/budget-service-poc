@@ -320,7 +320,53 @@ end $$;
 
 /* ---------- planning ---------- */
 
--- Same as before, but Accounting may turn a new line into a pool.
+-- The manager chooses the type of a new budget. The cost type is for Accounting, so a line never keeps one from the manager.
+create or replace function plan_clean(p_lines jsonb, p_department text) returns jsonb
+language plpgsql set search_path = public, pg_temp as $$
+declare
+  l jsonb;
+  res jsonb := '[]';
+  ids int[] := '{}';
+  used text[] := '{}';
+  v_id int;
+begin
+  perform plan_check_lines(p_lines);
+  for l in select x from jsonb_array_elements(p_lines) with ordinality t (x, i) order by i loop
+    if coalesce(l ->> 'id', '') !~ '^[1-9][0-9]{0,6}$' or (l ->> 'id')::int = any (ids) then
+      perform fail('INVALID', 'The list of budgets is not valid');
+    end if;
+    v_id := (l ->> 'id')::int;
+    ids := ids || v_id;
+    if l ->> 'b' is not null then
+      if l ->> 'b' = any (used) then
+        perform fail('INVALID', 'A budget can be in the list only once');
+      end if;
+      used := used || (l ->> 'b');
+      perform plan_check_budget(l ->> 'b', p_department);
+      res := res || jsonb_build_object('id', v_id, 'b', l ->> 'b', 'amt', plan_number(l -> 'amt'), 'reason', core_text(l ->> 'reason', null));
+    else
+      if coalesce(l ->> 'cat', '') <> '' and not exists (
+        select 1 from attribute_definitions where key = 'category' and l ->> 'cat' = any (options)
+      ) then
+        perform fail('INVALID', (l ->> 'cat') || ' is not an option');
+      elsif coalesce(l ->> 'type', 'STANDARD') not in ('STANDARD', 'POOL') then
+        perform fail('INVALID', 'Choose Standard or Pool');
+      end if;
+      if length(l ->> 'name') > 200 then
+        perform fail('INVALID', 'Use a shorter budget name');
+      end if;
+      res := res || (jsonb_build_object('id', v_id, 'name', coalesce(l ->> 'name', ''), 'cat', coalesce(l ->> 'cat', ''),
+        'amt', plan_number(l -> 'amt'), 'reason', core_text(l ->> 'reason', null))
+        || case when l ->> 'type' = 'POOL' then '{"type": "POOL"}' else '{}' end::jsonb);
+    end if;
+  end loop;
+  return res;
+end $$;
+
+update plans set lines = (select coalesce(jsonb_agg(l - 'cost' order by i), '[]') from jsonb_array_elements(lines) with ordinality t (l, i))
+where status <> 'APPROVED';
+
+-- Same as before, but a new line can be a pool, and the cost type comes from Accounting with the G/L account.
 create or replace function approve_plan(p_actor text, p_plan text, p_version int, p_lines jsonb, p_note text)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -366,16 +412,16 @@ begin
     v_budget := l ->> 'b';
     if v_budget is null then
       v_budget := new_budget_id();
-      v_type := coalesce(o ->> 'type', 'STANDARD');
+      v_type := coalesce(l ->> 'type', 'STANDARD');
       if v_type <> 'POOL' and coalesce(o ->> 'gl', '') = '' then
         perform fail('INVALID', 'Choose the G/L account');
       end if;
       perform core_save_details(v_budget, l ->> 'name', d.company, o ->> 'gl',
         jsonb_build_array(jsonb_build_object('t', 'department', 'n', d.label)),
         jsonb_build_array(jsonb_build_object('k', 'category', 'v', l ->> 'cat'),
-          jsonb_build_object('k', 'costType', 'v', l ->> 'cost')), true, v_type);
+          jsonb_build_object('k', 'costType', 'v', coalesce(o ->> 'cost', ''))), true, v_type);
       perform add_entry(v_budget, x.year, 'ALLOCATE', v_appr, x.id, a.name);
-      l := l || jsonb_strip_nulls(jsonb_build_object('gl', nullif(o ->> 'gl', ''), 'type', nullif(v_type, 'STANDARD'), 'wasNew', true));
+      l := l || jsonb_strip_nulls(jsonb_build_object('gl', nullif(o ->> 'gl', ''), 'cost', nullif(o ->> 'cost', ''), 'wasNew', true));
       n_new := n_new + 1;
     else
       perform core_check_live(v_budget, x.year);
@@ -597,6 +643,8 @@ create function sample_data() returns jsonb language sql immutable set search_pa
       {"at": "2026-07-15 10:30", "b": "bgt_r8p5k3vd", "y": 2026, "t": "TRANSFER_OUT", "amt": 300000, "ref": "SPL-001", "by": "Natcha Srisuk"},
       {"at": "2026-07-15 10:30", "b": "bgt_n6j2f9sw", "y": 2026, "t": "TRANSFER_IN", "amt": 300000, "ref": "SPL-001", "by": "Natcha Srisuk"}
     ]',
+    -- The requests of 0002 had a cost type. Only Accounting sets it now.
+    'plans', replace((s -> 'plans')::text, '"cost": "OPEX", ', '')::jsonb,
     'splits', '[
       {"id": "SPL-001", "b": "bgt_r8p5k3vd", "y": 2026, "at": "2026-07-15 10:30", "by": "Natcha Srisuk", "note": "Mover selected",
         "lines": [{"b": "bgt_n6j2f9sw", "amt": 300000}]}

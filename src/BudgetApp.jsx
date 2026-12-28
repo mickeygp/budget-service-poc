@@ -1483,7 +1483,8 @@ export default class BudgetApp extends React.Component {
           .flatMap((x) => x.lines.map((l) => l.b))
           .filter(Boolean);
     const plTot = (x, f) => x.lines.reduce((a, l) => a + (f(l) || 0), 0),
-      cats = (S.adefs.find((d) => d.k === 'category') || { opts: [] }).opts;
+      optsOf = (k) => (S.adefs.find((d) => d.k === k) || { opts: [] }).opts,
+      typeName = (t) => (t === 'POOL' ? 'Pool' : 'Standard');
     /* starting a plan */
     const nY = Number(S.npY ?? (future.includes(2027) ? 2027 : future[0])),
       nM = S.npM || 'last',
@@ -1613,7 +1614,7 @@ export default class BudgetApp extends React.Component {
             p_year: nY,
             p_lines:
               nM === 'blank'
-                ? [{ id: 1, name: '', cat: '', cost: 'OPEX', amt: 0, reason: '' }]
+                ? [{ id: 1, name: '', cat: '', amt: 0, reason: '' }]
                 : nCopy.map((b, i) => ({ id: i + 1, b: b.id, amt: start(b, nY, nA), reason: '' })),
           },
           ({ id }) => go('plan', { plId: id }),
@@ -1648,8 +1649,10 @@ export default class BudgetApp extends React.Component {
           isOld: !!b,
           name: b && !l.wasNew ? b.name : l.name || (b ? b.name : ''),
           cat: b ? av(b, 'category') : l.cat,
-          cost: b ? av(b, 'costType') : l.cost,
-          cc: (b ? [av(b, 'category'), av(b, 'costType')] : [l.cat, l.cost]).filter(Boolean).join(' · ') || 'Not set',
+          cost: l.cost || '',
+          cc:
+            (b ? [isPool(b) && 'Pool', av(b, 'category'), av(b, 'costType')] : [typeName(l.type), l.cat]).filter(Boolean).join(' · ') ||
+            'Not set',
           prev: x.prev ? fmt(x.prev) : '–',
           used: b && x.prev ? fmt(x.used) : '–',
           amt: inp(l.amt),
@@ -1676,7 +1679,7 @@ export default class BudgetApp extends React.Component {
           src,
           type: l.type || 'STANDARD',
           isPool: l.type === 'POOL',
-          setType: (e) => upL(l.id, { type: e.target.value, src: '', gl: '' }),
+          setType: (e) => upL(l.id, { type: e.target.value }),
           setSrc: (e) => upL(l.id, { src: e.target.value, gl: '' }),
           glv: l.gl || '',
           setGl: (e) => upL(l.id, { gl: e.target.value }),
@@ -1690,11 +1693,12 @@ export default class BudgetApp extends React.Component {
           open: () => b && go('detail', { bid: b.id, y: PL.y, tab: 'overview' }),
         };
       }),
-      cats: cats.map((o) => ({ o })),
+      cats: optsOf('category').map((o) => ({ o })),
+      costs: optsOf('costType').map((o) => ({ o })),
       noLines: !!PL && !PL.lines.length,
       addNew: () =>
         upP({
-          lines: [...PL.lines, { id: Math.max(0, ...PL.lines.map((l) => l.id)) + 1, name: '', cat: '', cost: 'OPEX', amt: 0, reason: '' }],
+          lines: [...PL.lines, { id: Math.max(0, ...PL.lines.map((l) => l.id)) + 1, name: '', cat: '', amt: 0, reason: '' }],
         }),
       more: !PL
         ? []
@@ -1784,7 +1788,7 @@ export default class BudgetApp extends React.Component {
           {
             p_plan: PL.id,
             p_version: PL.vers.length,
-            p_lines: PL.lines.map(({ id, ok, appr, src, gl, type }) => ({ id, ok, appr, src, gl, type })),
+            p_lines: PL.lines.map(({ id, ok, appr, src, gl, cost }) => ({ id, ok, appr, src, gl, cost })),
             p_note: S.plNote || '',
           },
           ({ created, updated, total }) =>
@@ -2101,12 +2105,16 @@ export default class BudgetApp extends React.Component {
                 ? [
                     ['name', 'Name'],
                     ['cat', 'Category'],
-                    ['cost', 'Cost type'],
                     ['reason', 'Reason'],
                     ['note', 'Note'],
                   ]
                     .filter(([f]) => (a[f] || '') !== (b[f] || '') && !(f === 'name' && a.b !== b.b))
                     .map(([f, n]) => n + ': ' + (a[f] || 'empty') + ' → ' + (b[f] || 'empty'))
+                    .concat(
+                      vIsPlan && !a.b && !b.b && typeName(a.type) !== typeName(b.type)
+                        ? 'Type: ' + typeName(a.type) + ' → ' + typeName(b.type)
+                        : [],
+                    )
                     .join('. ')
                 : '';
             return {
@@ -2170,7 +2178,9 @@ export default class BudgetApp extends React.Component {
       restore: () => {
         if (!S.vcAsk) return set({ vcAsk: true });
         const back = {
-            lines: vL.lines.map(({ from, ok, appr, done, ...l }) => (vIsPlan ? l : { ...l, amt: this.bal(l.b, VO.y).al + (l.amt - from) })),
+            lines: vL.lines.map(({ from, ok, appr, done, cost, ...l }) =>
+              vIsPlan ? l : { ...l, amt: this.bal(l.b, VO.y).al + (l.amt - from) },
+            ),
             ...(vIsPlan ? {} : { reason: vL.reason }),
           },
           f = (x) => (x.id === VO.id ? { ...x, ...back } : x);

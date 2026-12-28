@@ -2505,7 +2505,7 @@ export default function View({ v }) {
                           Budget
                         </th>
                         <th scope="col" style={{ width: '20%' }}>
-                          Category / cost type
+                          Category and type
                         </th>
                         <th scope="col" className="n" style={{ width: '9%' }}>
                           {v.pl.prev} amount
@@ -2552,7 +2552,7 @@ export default function View({ v }) {
                             <td>
                               {r.isOld ? <>{r.cc}</> : null}
                               {r.isNew ? (
-                                <div style={{ display: 'flex', gap: '6px' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                   <select
                                     className="f"
                                     aria-label="Category"
@@ -2567,16 +2567,17 @@ export default function View({ v }) {
                                       </React.Fragment>
                                     ))}
                                   </select>
-                                  <select
-                                    className="f"
-                                    aria-label="Cost type"
-                                    value={r.cost}
-                                    onChange={r.setCost}
-                                    style={{ padding: '0 6px', maxWidth: '84px' }}
-                                  >
-                                    <option value="OPEX">OPEX</option>
-                                    <option value="CAPEX">CAPEX</option>
+                                  <select className="f" aria-label="Type" value={r.type} onChange={r.setType} style={{ padding: '0 6px' }}>
+                                    <option value="STANDARD">Standard</option>
+                                    <option value="POOL">Pool</option>
                                   </select>
+                                </div>
+                              ) : null}
+                              {r.isNew ? (
+                                <div style={{ fontSize: '12.5px', color: '#44515B' }}>
+                                  {r.isPool
+                                    ? 'Set aside only. Accounting splits it later.'
+                                    : 'Accounting sets the G/L account and cost type.'}
                                 </div>
                               ) : null}
                             </td>
@@ -2662,7 +2663,7 @@ export default function View({ v }) {
                           Approved amount
                         </th>
                         <th scope="col" style={{ width: '29%' }}>
-                          G/L account
+                          G/L account and cost type
                         </th>
                       </tr>
                     </thead>
@@ -2706,17 +2707,6 @@ export default function View({ v }) {
                               {r.isOld ? <div style={{ fontSize: '13px' }}>{r.gl}</div> : null}
                               {r.isNew ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                  <select
-                                    className="f"
-                                    aria-label={`Type of ${r.name}`}
-                                    value={r.type}
-                                    onChange={r.setType}
-                                    disabled={r.offIn}
-                                    style={{ padding: '0 6px', maxWidth: '104px' }}
-                                  >
-                                    <option value="STANDARD">Standard</option>
-                                    <option value="POOL">Pool</option>
-                                  </select>
                                   {r.isPool ? (
                                     <div style={{ fontSize: '13px' }}>No G/L account. Split it before anyone can spend.</div>
                                   ) : (
@@ -2753,6 +2743,21 @@ export default function View({ v }) {
                                       </select>
                                     </div>
                                   )}
+                                  <select
+                                    className="f"
+                                    aria-label={`Cost type of ${r.name}`}
+                                    value={r.cost}
+                                    onChange={r.setCost}
+                                    disabled={r.offIn}
+                                    style={{ padding: '0 6px', maxWidth: '140px' }}
+                                  >
+                                    <option value="">Cost type</option>
+                                    {v.pl.costs.map((o) => (
+                                      <option key={o.o} value={o.o}>
+                                        {o.o}
+                                      </option>
+                                    ))}
+                                  </select>
                                 </div>
                               ) : null}
                               <div role="alert" style={{ color: '#A3231B', fontSize: '12.5px' }}>

@@ -34,7 +34,7 @@ const close = async (y) => {
 describe('plan', () => {
   const lines = [
     { id: 1, b: BRAND, amt: 735000, reason: '' },
-    { id: 2, name: 'Influencers', cat: 'Advertising', cost: 'OPEX', amt: 300000, reason: 'New channel' },
+    { id: 2, name: 'Influencers', cat: 'Advertising', amt: 300000, reason: 'New channel' },
   ];
   const make = (l = lines, y = 2027) => t.rpc('create_plan', { ...mkt, p_company: 'Company A', p_year: y, p_lines: J(l) });
 
@@ -59,7 +59,7 @@ describe('plan', () => {
       [2, 'SUBMITTED', 700000],
     ]);
 
-    const review = J([{ id: 2, gl: GL, src: 'D365BC', appr: 250000 }]);
+    const review = J([{ id: 2, gl: GL, src: 'D365BC', cost: 'OPEX', appr: 250000 }]);
     await refused('approve_plan', { ...acc, p_plan: id, p_version: 1, p_lines: review, p_note: '' }, 'STALE');
     expect(await t.rpc('approve_plan', { ...acc, p_plan: id, p_version: 2, p_lines: review, p_note: '' })).toEqual({
       id,
@@ -131,7 +131,7 @@ describe('plan', () => {
   });
 
   test('a draft may be unfinished, a sent plan may not', async () => {
-    const { id } = await make([{ id: 1, name: '', cat: '', cost: 'OPEX', amt: 0, reason: '' }]);
+    const { id } = await make([{ id: 1, name: '', cat: '', amt: 0, reason: '' }]);
     const send = (l) => ({ ...mkt, p_plan: id, p_lines: J(l) });
     const nw = lines[1];
     await refused('submit_plan', send([]), 'INVALID');

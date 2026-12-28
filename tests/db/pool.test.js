@@ -262,16 +262,41 @@ test('after a split the pool keeps its name, company and used amount', async () 
   );
 });
 
-test('Accounting can approve a new plan line as a pool', async () => {
-  const lines = J([{ id: 1, name: 'Expo 2027', cat: 'Advertising', cost: 'OPEX', amt: 500000, reason: 'Not detailed yet' }]);
+const request = async (over) => {
+  const lines = J([{ id: 1, name: 'Expo 2027', cat: 'Advertising', amt: 500000, reason: 'Not detailed yet', ...over }]);
   const { id } = await t.rpc('create_plan', { p_actor: 'manager-mkt', p_company: 'Company A', p_year: 2027, p_lines: lines });
   await t.rpc('submit_plan', { p_actor: 'manager-mkt', p_plan: id, p_lines: lines });
+  return id;
+};
+const planLine = async (id) => (await t.snap()).plans.find((p) => p.id === id).lines[0];
+
+test('the requester chooses a pool, and Accounting approves it without a G/L account', async () => {
+  const id = await request({ type: 'POOL' });
+  expect((await planLine(id)).type).toBe('POOL');
+  await t.rpc('approve_plan', { ...acc, p_plan: id, p_version: 1, p_note: '', p_lines: J([{ id: 1 }]) });
+  expect((await t.snap()).budgets.at(-1)).toMatchObject({ name: 'Expo 2027', type: 'POOL' });
+  expect((await planLine(id)).type).toBe('POOL');
+});
+
+test('Accounting cannot change the type the requester chose', async () => {
+  const id = await request({});
+  await refused('approve_plan', { ...acc, p_plan: id, p_version: 1, p_note: '', p_lines: J([{ id: 1, type: 'POOL' }]) }, 'INVALID');
+});
+
+test('a plan refuses an unknown type', async () => {
+  const p_lines = J([{ id: 1, name: 'X', cat: '', type: 'OTHER', amt: 1, reason: '' }]);
+  await refused('create_plan', { p_actor: 'manager-mkt', p_company: 'Company A', p_year: 2027, p_lines }, 'INVALID');
+});
+
+test('only Accounting sets the cost type of a planned budget', async () => {
+  const id = await request({ cost: 'OPEX' });
+  expect((await planLine(id)).cost).toBeUndefined();
   const a = { ...acc, p_plan: id, p_version: 1, p_note: '' };
-  await refused('approve_plan', { ...a, p_lines: J([{ id: 1 }]) }, 'INVALID');
-  await t.rpc('approve_plan', { ...a, p_lines: J([{ id: 1, type: 'POOL' }]) });
-  const s = await t.snap();
-  expect(s.budgets.at(-1)).toMatchObject({ name: 'Expo 2027', type: 'POOL' });
-  expect(s.plans.find((p) => p.id === id).lines[0].type).toBe('POOL');
+  const pick = (cost) => J([{ id: 1, gl: 'Company A|D365BC:10100', cost }]);
+  await refused('approve_plan', { ...a, p_lines: pick('OTHER') }, 'INVALID');
+  await t.rpc('approve_plan', { ...a, p_lines: pick('CAPEX') });
+  expect((await t.snap()).budgets.at(-1).attrs).toContainEqual({ k: 'costType', v: 'CAPEX' });
+  expect((await planLine(id)).cost).toBe('CAPEX');
 });
 
 test('prepare next year sets a pool amount', async () => {

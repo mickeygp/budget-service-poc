@@ -98,13 +98,13 @@ plan        {id, b?, name?, cat?, cost?, amt, reason, ok?, appr?, src?, gl?, typ
 adjustment  {b, from, amt, note, ok?, appr?, done?}
 ```
 
-- The database never trusts derived values from the browser. It keeps only the fields the role may set: a manager sets `id, b, name, cat, cost, amt, reason` or `b, amt, note`; Accounting sets only `ok, appr, src, gl, type` (plan) or `ok, appr` (adjustment) on the submitted lines, matched by `id` or `b`.
+- The database never trusts derived values from the browser. It keeps only the fields the role may set: a manager sets `id, b, name, cat, type, amt, reason` or `b, amt, note`; Accounting sets only `ok, appr, src, gl, cost` (plan) or `ok, appr` (adjustment) on the submitted lines, matched by `id` or `b`.
 - `save_*` accepts unfinished lines (empty name, amount 0). `submit_*` validates everything and creates the next version.
 - `submit_adjustment` refuses a budget whose base amount is 0. Money from a split counts as base amount here too.
 - `from` (adjustment) is the budget amount including transfers. On `save_adjustment` a line keeps its stored `from`, and a new line gets the current amount. On `submit_adjustment` every `from` becomes the current amount. Returning a request keeps `from`; that fixes the `NaN` bug.
 - `approve_adjustment`: without `appr`, the new amount is the current amount + (`amt` − `from`). With `appr`, it is `appr`. `done` stores the applied difference. The ledger entry is `ADJUST` with the request ID as reference.
 - `approve_*` needs `p_version` to be the latest version (`STALE` otherwise), a note when a line is rejected, and at least one approved line.
-- `approve_plan` creates the new budgets (owner = the department of the plan, attributes category, costType), uses `ALLOCATE` when the year had no base amount and `ADJUST` for the difference otherwise, creates the fiscal year as `OPEN` if it is missing, and stores `b`, `ok`, `appr`, `wasNew` on the lines. A new line with `type: 'POOL'` becomes a pool and needs no `gl`.
+- `approve_plan` creates the new budgets (owner = the department of the plan, attributes category, costType), uses `ALLOCATE` when the year had no base amount and `ADJUST` for the difference otherwise, creates the fiscal year as `OPEN` if it is missing, and stores `b`, `ok`, `appr`, `wasNew` on the lines. The manager chooses `type`: a new line with `type: 'POOL'` becomes a pool and needs no `gl`, and Accounting cannot change it. Accounting chooses `cost` (the cost type, optional); a `cost` from a manager is dropped.
 - `prepare_year`: `p_amounts` is `{budgetId: amount}` for budgets without a base amount in that year (`STALE` if one has it already); `p_end` budgets get `last = p_year - 1`.
 - `save_attribute` definition: `{k, type, opts}`. Default attributes keep name and type, used ones too. A used option cannot be removed (`IN_USE`).
 - A manager plans a budget when `budget_in_department()` is true: the department, or a person in it, owns it and it is in the same company. A budget owned by a whole company belongs to no manager. `inDept` in `BudgetApp.jsx` is the same rule.

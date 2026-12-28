@@ -1531,7 +1531,6 @@
      "id": 3,
      "name": "Influencer campaign",
      "cat": "Advertising",
-     "cost": "OPEX",
      "amt": 300000,
      "reason": "New channel for Product A"
     },
@@ -1539,7 +1538,6 @@
      "id": 4,
      "name": "Customer roadshow",
      "cat": "Travel",
-     "cost": "OPEX",
      "amt": 250000,
      "reason": "Four cities, Q2 and Q3"
     }
@@ -1579,7 +1577,6 @@
        "id": 3,
        "name": "Security audit",
        "cat": "Software",
-       "cost": "OPEX",
        "amt": 300000,
        "reason": "Required by the new policy"
       },
@@ -1587,7 +1584,6 @@
        "id": 5,
        "name": "Team offsite",
        "cat": "Travel",
-       "cost": "OPEX",
        "amt": 120000,
        "reason": "Yearly planning"
       }
@@ -1616,7 +1612,6 @@
        "id": 3,
        "name": "Security audit",
        "cat": "Software",
-       "cost": "OPEX",
        "amt": 300000,
        "reason": "Required by the new policy"
       },
@@ -1624,7 +1619,6 @@
        "id": 4,
        "name": "Monitoring tools",
        "cat": "Cloud",
-       "cost": "OPEX",
        "amt": 180000,
        "reason": "Alerts for production systems"
       }
@@ -1649,7 +1643,6 @@
      "id": 3,
      "name": "Security audit",
      "cat": "Software",
-     "cost": "OPEX",
      "amt": 300000,
      "reason": "Required by the new policy"
     },
@@ -1657,7 +1650,6 @@
      "id": 4,
      "name": "Monitoring tools",
      "cat": "Cloud",
-     "cost": "OPEX",
      "amt": 180000,
      "reason": "Alerts for production systems"
     }

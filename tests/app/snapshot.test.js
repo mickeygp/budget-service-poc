@@ -28,8 +28,8 @@ test('a draft that was sent or removed elsewhere is not kept', () => {
 });
 
 test('review choices last until a new version arrives', () => {
-  const old = plan({ st: 'SUBMITTED', vers: [1], lines: [{ id: 1, amt: 1, ok: false, appr: 0, gl: 'G', type: 'POOL' }] });
+  const old = plan({ st: 'SUBMITTED', vers: [1], lines: [{ id: 1, amt: 1, ok: false, appr: 0, gl: 'G', cost: 'CAPEX' }] });
   const same = plan({ st: 'SUBMITTED', vers: [1] });
-  expect(mergeSnapshot(snap([old]), snap([same])).plans[0].lines[0]).toEqual({ id: 1, amt: 1, ok: false, appr: 0, gl: 'G', type: 'POOL' });
+  expect(mergeSnapshot(snap([old]), snap([same])).plans[0].lines[0]).toEqual({ id: 1, amt: 1, ok: false, appr: 0, gl: 'G', cost: 'CAPEX' });
   expect(mergeSnapshot(snap([old]), snap([{ ...same, vers: [1, 2] }])).plans[0].lines[0]).toEqual({ id: 1, amt: 1 });
 });
