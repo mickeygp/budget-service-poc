@@ -13,7 +13,7 @@ const DEPTS = { [CA]: ['MKT', 'IT', 'HR', 'OPS'], [CB]: ['MKT', 'OPS', 'FIN'] };
 const dn = (d, co) => d + ', ' + co;
 const DIR = { person: PEOPLE, department: COS.flatMap((c) => DEPTS[c].map((d) => dn(d, c))), company: COS };
 const TL = { person: 'Person', department: 'Department', company: 'Company' };
-const DEF = ['department', 'category', 'costType', 'project'];
+const DEF = ['category', 'costType'];
 const av = (b, k) => (b.attrs.find((a) => a.k === k) || {}).v || '';
 const defs = () => DEF.map((k) => ({ k, v: '' }));
 const GL = [
@@ -54,6 +54,8 @@ const vName = (x) => (x && (x.vers || []).length ? 'v' + x.vers.length : '');
 const PC = Object.fromEntries(PEOPLE.map((n, i) => [n, i === 5 ? CB : CA])),
   PD = Object.fromEntries(['MKT', 'MKT', 'IT', 'HR', 'OPS', 'MKT'].map((d, i) => [PEOPLE[i], dn(d, PC[PEOPLE[i]])]));
 const canUse = (n, b) => b.owners.some((o) => (o.t === 'person' ? o.n === n : o.t === 'department' ? o.n === PD[n] : o.n === PC[n]));
+// Same rule as budget_in_department() in the database.
+const inDept = (b, d) => b.owners.some((o) => (o.t === 'person' ? PD[o.n] : o.t === 'department' ? o.n : '') === dn(d, b.co));
 const MY = { person: PEOPLE[0], department: dn('MKT', CA), company: CA };
 const fmt = (n) => (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US');
 const num = (s) => Number(String(s ?? '').replace(/[^0-9]/g, '')) || 0;
@@ -257,7 +259,7 @@ export default class BudgetApp extends React.Component {
     const scoped = role === 'owner' || role === 'manager';
     const owns = (b) =>
       role === 'manager'
-        ? MGR.cos.includes(b.co) && av(b, 'department') === MGR.dept
+        ? MGR.cos.includes(b.co) && inDept(b, MGR.dept)
         : b.owners.some((o) => (role === 'owner' ? MY[o.t] === o.n : o.n === me));
     const byId = (id) => S.budgets.find((b) => b.id === id) || S.budgets[0];
     const UP = '#117A45',
@@ -321,7 +323,6 @@ export default class BudgetApp extends React.Component {
 
     /* list: year > company > G/L source > G/L account > budget */
     const q = (S.q || '').trim().toLowerCase(),
-      dept = S.dept || '',
       ly = S.ly || '',
       lsrc = S.lsrc || '',
       lco = S.lco || '';
@@ -336,7 +337,6 @@ export default class BudgetApp extends React.Component {
         (!scoped || owns(b)) &&
         (!lco || b.co === lco) &&
         (!lsrc || gla(b.gl).src === lsrc) &&
-        (!dept || av(b, 'department') === (dept === 'none' ? '' : dept)) &&
         (!S.cost || av(b, 'costType') === (S.cost === 'none' ? '' : S.cost)) &&
         (!q ||
           (b.id + b.co + b.name + glName(b.gl) + b.owners.map((o) => o.n).join() + b.attrs.map((a) => a.v).join())
@@ -412,10 +412,8 @@ export default class BudgetApp extends React.Component {
                   pad: '8px 14px 8px 114px',
                   bg: '#FFFFFF',
                   fw: 400,
-                  a1:
-                    [av(b, 'department'), av(b, 'category')].filter(Boolean).join(' · ') ||
-                    (av(b, 'costType') || av(b, 'project') ? '' : 'Not set'),
-                  a2: [av(b, 'costType'), av(b, 'project')].filter(Boolean).join(' · '),
+                  a1: av(b, 'category') || (av(b, 'costType') ? '' : 'Not set'),
+                  a2: av(b, 'costType'),
                   owners: b.owners[0].n.replace(', ' + b.co, '') + (b.owners.length > 1 ? ' +' + (b.owners.length - 1) : ''),
                   alloc: dash(s.al, s.al),
                   res: dash(s.al, s.res),
@@ -1158,9 +1156,7 @@ export default class BudgetApp extends React.Component {
       nA = S.npA || 'same',
       nP = S.npP ?? '5',
       nBad = nM === 'last' && nA === 'pct' && (nP.trim() === '' || !isFinite(Number(nP)) || Number(nP) < -100);
-    const mineB = S.budgets.filter(
-        (b) => b.co === npCo && av(b, 'department') === MGR.dept && live(b, nY) && this.bal(b.id, nY - 1).base > 0,
-      ),
+    const mineB = S.budgets.filter((b) => b.co === npCo && inDept(b, MGR.dept) && live(b, nY) && this.bal(b.id, nY - 1).base > 0),
       nCopy = mineB.filter((b) => !this.bal(b.id, nY).base && !openPl(nY).includes(b.id)),
       nLeft = mineB.length - nCopy.length;
     const start = (b, yy, how) => {
@@ -1366,7 +1362,7 @@ export default class BudgetApp extends React.Component {
       more: !PL
         ? []
         : S.budgets
-            .filter((b) => b.co === PL.co && av(b, 'department') === PL.dept && live(b, PL.y) && !openPl(PL.y).includes(b.id))
+            .filter((b) => b.co === PL.co && inDept(b, PL.dept) && live(b, PL.y) && !openPl(PL.y).includes(b.id))
             .map((b) => ({ id: b.id, name: b.name })),
       addOld: (e) => {
         const b = real(e.target.value);
@@ -1477,7 +1473,7 @@ export default class BudgetApp extends React.Component {
     const adRows = !AJ
       ? []
       : (adMode === 'edit'
-          ? S.budgets.filter((b) => b.co === AJ.co && av(b, 'department') === AJ.dept && live(b, AJ.y) && this.bal(b.id, AJ.y).base > 0)
+          ? S.budgets.filter((b) => b.co === AJ.co && inDept(b, AJ.dept) && live(b, AJ.y) && this.bal(b.id, AJ.y).base > 0)
           : AJ.lines.map((l) => real(l.b))
         ).map((b) => {
           const l = AJ.lines.find((x) => x.b === b.id),
@@ -2002,8 +1998,6 @@ export default class BudgetApp extends React.Component {
       goList: () => go('list'),
       q: S.q || '',
       setQ: ev('q'),
-      dept,
-      setDept: ev('dept'),
       cost: S.cost || '',
       setCost: ev('cost'),
       ly,
@@ -2013,13 +2007,12 @@ export default class BudgetApp extends React.Component {
       srcs: SRC.map((v) => ({ v })),
       cos: COS.map((v) => ({ v })),
       lco,
-      setLco: (e) => set({ lco: e.target.value, dept: '' }),
-      depts: (lco ? DEPTS[lco] : [...new Set(COS.flatMap((c) => DEPTS[c]))]).map((v) => ({ v })),
+      setLco: (e) => set({ lco: e.target.value }),
       expandAll: () => set({ xp: {}, xpAll: true }),
       collapseAll: () => set({ xp: {}, xpAll: false }),
       rows,
       noRows: !rows.length,
-      clearFilter: () => set({ q: '', dept: '', cost: '', ly: '', lsrc: '', lco: '' }),
+      clearFilter: () => set({ q: '', cost: '', ly: '', lsrc: '', lco: '' }),
       newBudget: () => go('form', { form: null, fErr: {} }),
       b: {
         ended: B.last ? 'Ends after ' + B.last : '',
@@ -2117,15 +2110,7 @@ export default class BudgetApp extends React.Component {
         setSrc: (e) => sf({ src: e.target.value, gl: '' }),
         co: F.co,
         eCo: fe.co || '',
-        setCo: (e) => {
-          const c = e.target.value;
-          sf({
-            co: c,
-            src: '',
-            gl: '',
-            attrs: F.attrs.map((a) => (a.k === 'department' && !(DEPTS[c] || []).includes(a.v) ? { ...a, v: '' } : a)),
-          });
-        },
+        setCo: (e) => sf({ co: e.target.value, src: '', gl: '' }),
         srcOff: !F.co || (!!F.editing && isUsed(F.editing)),
         glOff: !fSrc || (!!F.editing && isUsed(F.editing)),
         gl: F.gl,
@@ -2165,7 +2150,7 @@ export default class BudgetApp extends React.Component {
           label: d.k,
           isList: d.type === 'list',
           isText: d.type === 'text',
-          opts: (d.k === 'department' ? DEPTS[F.co] || [] : d.opts).map((o) => ({ o })),
+          opts: d.opts.map((o) => ({ o })),
           v: av(F, d.k),
           set: (e) => setAttr(d.k, e.target.value),
         })),

@@ -13,20 +13,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "HR"
-    },
-    {
      "k": "category",
      "v": "Training"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": ""
     }
    ]
   },
@@ -43,20 +35,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "IT"
-    },
-    {
      "k": "category",
      "v": "Cloud"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": ""
     }
    ]
   },
@@ -73,20 +57,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "IT"
-    },
-    {
      "k": "category",
      "v": "Equipment"
     },
     {
      "k": "costType",
      "v": "CAPEX"
-    },
-    {
-     "k": "project",
-     "v": ""
     }
    ]
   },
@@ -107,20 +83,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "IT"
-    },
-    {
      "k": "category",
      "v": "Software"
     },
     {
      "k": "costType",
      "v": "CAPEX"
-    },
-    {
-     "k": "project",
-     "v": "ERP-2027"
     }
    ]
   },
@@ -137,20 +105,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "IT"
-    },
-    {
      "k": "category",
      "v": "Software"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": ""
     }
    ]
   },
@@ -167,20 +127,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "MKT"
-    },
-    {
      "k": "category",
      "v": "Advertising"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": ""
     }
    ]
   },
@@ -197,20 +149,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "MKT"
-    },
-    {
      "k": "category",
      "v": "Advertising"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": "Event-2026"
     }
    ]
   },
@@ -227,20 +171,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "MKT"
-    },
-    {
      "k": "category",
      "v": "Travel"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": "Event-2026"
     }
    ]
   },
@@ -257,20 +193,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "MKT"
-    },
-    {
      "k": "category",
      "v": "Advertising"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": "Launch-A"
     }
    ]
   },
@@ -291,20 +219,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "MKT"
-    },
-    {
      "k": "category",
      "v": "Travel"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": ""
     }
    ]
   },
@@ -325,20 +245,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "OPS"
-    },
-    {
      "k": "category",
      "v": "Logistics"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": ""
     }
    ]
   },
@@ -355,20 +267,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "MKT"
-    },
-    {
      "k": "category",
      "v": "Advertising"
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": ""
     }
    ]
   },
@@ -385,20 +289,12 @@
    ],
    "attrs": [
     {
-     "k": "department",
-     "v": "OPS"
-    },
-    {
      "k": "category",
      "v": ""
     },
     {
      "k": "costType",
      "v": "OPEX"
-    },
-    {
-     "k": "project",
-     "v": ""
     }
    ]
   }
@@ -1885,19 +1781,6 @@
  ],
  "adefs": [
   {
-   "k": "department",
-   "type": "list",
-   "sys": true,
-   "ext": true,
-   "opts": [
-    "MKT",
-    "IT",
-    "HR",
-    "OPS",
-    "FIN"
-   ]
-  },
-  {
    "k": "category",
    "type": "list",
    "sys": true,
@@ -1919,12 +1802,6 @@
     "OPEX",
     "CAPEX"
    ]
-  },
-  {
-   "k": "project",
-   "type": "text",
-   "sys": true,
-   "opts": []
   },
   {
    "k": "region",

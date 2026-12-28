@@ -210,20 +210,6 @@ export default function View({ v }) {
                 </select>
               </div>
               <div style={{ flex: '0 1 120px' }}>
-                <label htmlFor="ld" style={{ fontSize: '13px' }}>
-                  Department
-                </label>
-                <select id="ld" className="f" value={v.dept} onChange={v.setDept}>
-                  <option value="">All</option>
-                  {v.depts.map((o, i) => (
-                    <React.Fragment key={i}>
-                      <option value={o.v}>{o.v}</option>
-                    </React.Fragment>
-                  ))}
-                  <option value="none">Not set</option>
-                </select>
-              </div>
-              <div style={{ flex: '0 1 120px' }}>
                 <label htmlFor="lc" style={{ fontSize: '13px' }}>
                   Cost type
                 </label>
@@ -859,7 +845,7 @@ export default function View({ v }) {
                   ))}
                 </select>
                 <div style={{ fontSize: '13px', color: '#44515B' }}>
-                  Whose budget this is. It decides which G/L accounts and departments you can choose. Owners can come from any company.
+                  Whose budget this is. It decides which G/L accounts you can choose. Owners can come from any company.
                 </div>
                 <div role="alert" style={{ color: '#A3231B', fontSize: '13px' }}>
                   {v.form.eCo}

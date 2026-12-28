@@ -12,6 +12,7 @@ change the server sends back a new snapshot. Behaviour comes from `renderVals()`
 | `supabase/migrations/0002_sample_data.sql` | `reset_sample_data()` |
 | `supabase/migrations/0003_core.sql` | Core functions |
 | `supabase/migrations/0004_planning.sql` | Planning functions |
+| `supabase/migrations/0005_department_from_owners.sql` | Removes the department and project attributes; managers follow the owners |
 | `tests/db/helper.js` | `freshDb()`: in-memory Postgres with all migrations. Run with `bun run test`. |
 
 ## Rules for every function
@@ -93,9 +94,10 @@ adjustment  {b, from, amt, note, ok?, appr?, done?}
 - `from` (adjustment) is the budget amount including transfers. On `save_adjustment` a line keeps its stored `from`, and a new line gets the current amount. On `submit_adjustment` every `from` becomes the current amount. Returning a request keeps `from`; that fixes the `NaN` bug.
 - `approve_adjustment`: without `appr`, the new amount is the current amount + (`amt` − `from`). With `appr`, it is `appr`. `done` stores the applied difference. The ledger entry is `ADJUST` with the request ID as reference.
 - `approve_*` needs `p_version` to be the latest version (`STALE` otherwise), a note when a line is rejected, and at least one approved line.
-- `approve_plan` creates the new budgets (owner = the department of the plan, attributes department, category, costType), uses `ALLOCATE` when the year had no base amount and `ADJUST` for the difference otherwise, creates the fiscal year as `OPEN` if it is missing, and stores `b`, `ok`, `appr`, `wasNew` on the lines.
+- `approve_plan` creates the new budgets (owner = the department of the plan, attributes category, costType), uses `ALLOCATE` when the year had no base amount and `ADJUST` for the difference otherwise, creates the fiscal year as `OPEN` if it is missing, and stores `b`, `ok`, `appr`, `wasNew` on the lines.
 - `prepare_year`: `p_amounts` is `{budgetId: amount}` for budgets without a base amount in that year (`STALE` if one has it already); `p_end` budgets get `last = p_year - 1`.
-- `save_attribute` definition: `{k, type, opts}`. Default attributes keep name and type, used ones too. A used option cannot be removed (`IN_USE`). `department` cannot be edited.
+- `save_attribute` definition: `{k, type, opts}`. Default attributes keep name and type, used ones too. A used option cannot be removed (`IN_USE`).
+- A manager plans a budget when `budget_in_department()` is true: the department, or a person in it, owns it and it is in the same company. A budget owned by a whole company belongs to no manager. `inDept` in `BudgetApp.jsx` is the same rule.
 
 ## Server module (`src/server/`)
 

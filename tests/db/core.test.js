@@ -230,9 +230,8 @@ describe('budgets', () => {
       { t: 'company', n: 'Company B' },
     ],
     p_attrs: [
-      { k: 'department', v: 'MKT' },
       { k: 'category', v: 'Travel' },
-      { k: 'project', v: '' },
+      { k: 'costType', v: '' },
     ],
     p_year: 2026,
     p_amount: 120000,
@@ -245,7 +244,7 @@ describe('budgets', () => {
     expect(id).toMatch(/^bgt_[0-9a-z]{8}$/);
     const b = (await t.snap()).budgets.at(-1);
     expect(b).toMatchObject({ id, name: 'Launch travel', co: 'Company A', gl: 'Company A|D365BC:10200', owners: make().p_owners });
-    expect(b.attrs.filter((a) => a.v)).toEqual(make().p_attrs.slice(0, 2));
+    expect(b.attrs.filter((a) => a.v)).toEqual(make().p_attrs.slice(0, 1));
     expect((await t.bal(id, 2026)).amount).toBe(120000);
   });
 
@@ -261,7 +260,8 @@ describe('budgets', () => {
       { p_gl: 'Company B|D365BC:10200' },
       { p_owners: [] },
       { p_owners: [{ t: 'person', n: 'Nobody' }] },
-      { p_attrs: [{ k: 'department', v: 'FIN' }] },
+      { p_attrs: [{ k: 'department', v: 'MKT' }] },
+      { p_attrs: [{ k: 'project', v: 'x' }] },
       { p_attrs: [{ k: 'category', v: 'Nope' }] },
       { p_attrs: [{ k: 'nope', v: 'x' }] },
       { p_amount: 0 },
@@ -281,9 +281,7 @@ describe('budgets', () => {
 
   test('an unused budget can move to another company', async () => {
     await t.rpc('update_budget', {
-      ...edit(
-        make({ p_name: 'Laptops B', p_company: 'Company B', p_gl: 'Company B|D365BC:10200', p_attrs: [{ k: 'department', v: 'FIN' }] }),
-      ),
+      ...edit(make({ p_name: 'Laptops B', p_company: 'Company B', p_gl: 'Company B|D365BC:10200', p_attrs: [] })),
       p_budget: LAPTOPS,
     });
     expect((await t.snap()).budgets.find((b) => b.id === LAPTOPS)).toMatchObject({ co: 'Company B', name: 'Laptops B' });

@@ -74,7 +74,6 @@ describe('plan', () => {
     const b = s.budgets.at(-1);
     expect(b).toMatchObject({ name: 'Influencers', gl: GL, owners: [{ t: 'department', n: 'MKT, Company A' }] });
     expect(b.attrs.filter((a) => a.v)).toEqual([
-      { k: 'department', v: 'MKT' },
       { k: 'category', v: 'Advertising' },
       { k: 'costType', v: 'OPEX' },
     ]);
@@ -297,6 +296,45 @@ describe('prepare year', () => {
   });
 });
 
+test('the owners decide which department manager can plan a budget', async () => {
+  const owned = async (co, ...owners) => {
+    const { id } = await t.rpc('create_budget', {
+      ...acc,
+      p_name: 'Owned ' + Math.random(),
+      p_company: co,
+      p_gl: co + '|D365BC:10100',
+      p_owners: J(owners),
+      p_attrs: J([]),
+      p_year: 2026,
+      p_amount: 1000,
+    });
+    return id;
+  };
+  const plans = async (actor, co, b) => {
+    const args = { p_actor: actor, p_company: co, p_year: 2027, p_lines: J([{ id: 1, b, amt: 5, reason: '' }]) };
+    const r = await t.code('create_plan', args);
+    return r === 'NO ERROR' ? true : r;
+  };
+  const dep = (n) => ({ t: 'department', n });
+  const person = { t: 'person', n: 'Pakorn Wattanakul' }; // MKT, Company A
+
+  const byPerson = await owned('Company A', person);
+  expect(await plans('manager-mkt', 'Company A', byPerson)).toBe(true);
+  expect(await plans('manager-it', 'Company A', byPerson)).toBe('INVALID');
+
+  const shared = await owned('Company A', dep('IT, Company A'), dep('MKT, Company A'));
+  expect(await plans('manager-mkt', 'Company A', shared)).toBe(true);
+  expect(await plans('manager-it', 'Company A', shared)).toBe(true);
+
+  const whole = await owned('Company A', { t: 'company', n: 'Company A' });
+  expect(await plans('manager-mkt', 'Company A', whole)).toBe('INVALID');
+
+  // Used by a department of another company: it stays out of that manager's requests.
+  const other = await owned('Company B', dep('MKT, Company A'));
+  expect(await plans('manager-mkt', 'Company A', other)).toBe('INVALID');
+  expect(await plans('manager-mkt', 'Company B', other)).toBe('INVALID');
+});
+
 describe('attributes', () => {
   const save = (p_key, p_definition, o = acc) => ({ ...o, p_key, p_definition });
   const region = { k: 'region', type: 'list', opts: ['TH', 'SG'] };
@@ -327,8 +365,7 @@ describe('attributes', () => {
     await t.rpc('save_attribute', save('category', { k: 'category', type: 'list', opts: [...cats, 'Events'] }));
     await refused('save_attribute', save('category', { k: 'cat', type: 'list', opts: cats }), 'LOCKED');
     await refused('save_attribute', save('category', { k: 'category', type: 'list', opts: cats.slice(1) }), 'IN_USE');
-    await refused('save_attribute', save('department', { k: 'department', type: 'list', opts: ['X'] }), 'LOCKED');
-    await refused('remove_attribute', { ...acc, p_key: 'project' }, 'LOCKED');
+    await refused('remove_attribute', { ...acc, p_key: 'costType' }, 'LOCKED');
   });
 
   test('refuses bad definitions', async () => {

@@ -102,9 +102,9 @@ Available = Amount − Reserved − Consumed
 
 - Owner เป็น person, department หรือ company และมีได้หลายราย ส่วน level จะเพิ่มทีหลัง **[ยืนยัน]**
 - คนที่ไม่ใช่ owner ต้อง**มองไม่เห็น** budget นั้นตอนขอใช้งบ **[ยืนยัน]**
-- Default attributes: `department`, `category`, `costType`, `project` เพิ่มเองได้ในเมนู **Attributes** ที่แยกออกมา ไม่ใช่ในฟอร์ม budget **[ยืนยัน]**
+- Default attributes: `category`, `costType` (ตัด `department` และ `project` ออกแล้ว ห้ามเพิ่มกลับ) เพิ่มเองได้ในเมนู **Attributes** ที่แยกออกมา ไม่ใช่ในฟอร์ม budget **[ยืนยัน]**
 - Attributes ไม่ required ใส่ทีหลังได้ แม้งบถูกใช้แล้ว **[ยืนยัน]**
-- Accounting ดูแลตัวเลือกของ `category` เอง ส่วน `department` มาจากระบบอื่น
+- Accounting ดูแลตัวเลือกของ `category` เอง
 - ลบ option หรือ attribute ที่ถูกใช้อยู่ไม่ได้ **[สมมติ]**
 
 ## 5. Roles
@@ -119,6 +119,8 @@ Available = Amount − Reserved − Consumed
 
 - **เฉพาะ Accounting ที่สร้าง budget ได้ [ยืนยัน]** Manager ทำได้แค่ส่งคำขอ
 - Manager 1 คนดูแลได้หลาย company **[ยืนยัน]** ให้เก็บ scope เป็นรายการ `(company, department)`
+- **งบเป็นของแผนกไหนดูจาก owner [ยืนยัน]:** Manager เห็นและขอ Plan/Adjust งบที่มี owner เป็นแผนกที่ดูแล หรือเป็นคนในแผนกนั้น งบที่มี owner หลายแผนก ทุก Manager ที่เกี่ยวข้องทำได้ ส่วนงบที่ owner เป็น company อย่างเดียวไม่ขึ้นกับ Manager คนใด
+- งบของ company อื่นที่แผนกเป็น owner ไม่นับเป็นงบของ Manager แผนกนั้น **[สมมติ]**
 - Marketing Manager กับ IT Manager ใน POC มีไว้สลับดู ของจริงใช้ role `Manager` ตัวเดียวกับ scope
 - Approval ผูกกับ role ไม่ผูกกับคน **[ยืนยัน]** คนขอกับคน approve ต้องแยกกัน
 
@@ -247,6 +249,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | Mapping ไป G/L groom แยก | เลือก G/L account ตอนสร้าง budget |
 | อ้างอิงด้วยรหัสแบบ `MKT-TRAVEL` | ใช้ uid กับชื่อ ไม่มี code |
 | Owner คือเจ้าของ budget | Owner คือผู้ใช้งบได้ |
+| Attribute `department` และ `project` | ตัดออก แผนกดูจาก owner |
 | มีหน้า Allocation | ตัดออก ใส่ยอดตอนสร้าง |
 | ไม่มี Company | Company เป็น main data |
 | Budget Owner ขอ transfer ได้ | POC ให้เฉพาะ Accounting **[เปิด]** ว่าจะให้ Owner ขอด้วยไหม |

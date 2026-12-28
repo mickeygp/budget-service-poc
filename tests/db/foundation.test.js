@@ -19,7 +19,7 @@ const norm = (v) =>
         )
       : v;
 
-test('the snapshot equals the old in-browser sample data', async () => {
+test('the snapshot equals the sample data fixture', async () => {
   const s = await t.snap();
   expect(Object.keys(s).sort()).toEqual(Object.keys(seed).sort());
   for (const k of Object.keys(seed)) expect(norm(s[k])).toEqual(norm(seed[k]));
