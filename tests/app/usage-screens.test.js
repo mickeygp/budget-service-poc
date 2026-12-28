@@ -1,12 +1,14 @@
 import { beforeAll, beforeEach, expect, mock, test } from 'bun:test';
 import { freshDb } from '../db/helper.js';
+import { sourceError } from '../../src/sources.js';
 
 // The view model of the real app on data from the real database functions.
 const calls = [];
+let answer = { ok: false };
 mock.module('../../src/server/actions.js', () => ({
   callDatabase: async (fn, args) => {
     calls.push([fn, args]);
-    return { ok: false };
+    return answer;
   },
 }));
 
@@ -18,6 +20,7 @@ beforeAll(async () => {
 }, 30000);
 beforeEach(() => {
   calls.length = 0;
+  answer = { ok: false };
   return t.reset();
 });
 
@@ -111,7 +114,7 @@ test('detail, approval and summary show the same source', async () => {
 test('an approval sends the amount that was on the screen', async () => {
   const { dr } = await view({ screen: 'approval', role: 'approver', openId: 'RSV-2160' });
   await dr.ok();
-  expect(calls[0]).toMatchObject(['approve_over_budget', { p_reservation: 'RSV-2160', p_expected: 60000 }]);
+  expect(calls[0]).toMatchObject(['approve_over_budget', { p_reservation: 'RSV-2160', p_expected: 60000, p_expected_amount: 180000 }]);
 });
 
 /* ---------- try a budget ---------- */
@@ -177,4 +180,40 @@ test('settle names the G/L source of the budget, release the provider or nobody'
   const { fx } = await view({ screen: 'fiscal', y: 2026 });
   const [, args] = await sent(fx.list.find((r) => r.id === 'RSV-2147').rel);
   expect(args.p_provider).toBeUndefined();
+});
+
+test('rows from before the providers existed can still be updated and released', async () => {
+  const { id } = await t.rpc('reserve_budget', {
+    ...acc,
+    p_requester: 'Onanong Prommas',
+    p_budget: 'bgt_7k2m9qxa',
+    p_year: 2026,
+    p_amount: 100,
+    p_source_system: 'Purchase Request',
+    p_source_ref: 'PR-OLD',
+  });
+  const { us } = await view({ ...ONANONG, eId: id, eAmt: 90 });
+  for (const run of [us.eGo, us.rows.find((r) => r.id === id).rel]) {
+    calls.length = 0;
+    expect(sourceError(...(await sent(run)))).toBe('');
+  }
+});
+
+test('the approver is told when the request is gone, and when its amount changed', async () => {
+  const decide = async () => {
+    const app = new App({ snapshot: await t.snap() });
+    app.state = { ...app.state, role: 'approver', screen: 'approval', openId: 'RSV-2160' };
+    app.setState = (o) => Object.assign(app.state, typeof o === 'function' ? o(app.state) : o);
+    const { dr } = app.renderVals();
+    await t.rpc('update_reservation', { ...acc, p_reservation: 'RSV-2160', p_amount: amount });
+    answer = { ok: false, message: 'No', snapshot: await t.snap() };
+    await dr.ok();
+    return app;
+  };
+  let amount = 200000;
+  let app = await decide();
+  expect([app.state.dErr, app.renderVals().dr.show]).toEqual(['No', true]);
+  amount = 100000; // nothing waits any more
+  app = await decide();
+  expect([app.state.toast, app.state.openId, app.renderVals().dr.show]).toEqual(['No', '', false]);
 });

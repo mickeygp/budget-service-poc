@@ -54,7 +54,7 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 | `update_reservation(p_actor, p_reservation, p_amount numeric, p_provider, p_note)` | accounting, owner | `{id, held, over}` |
 | `settle_reservation(p_actor, p_reservation, p_actual numeric, p_provider, p_note)` | accounting, owner | `{id, actual, released}` |
 | `release_reservation(p_actor, p_reservation, p_provider, p_note)` | accounting, owner | `{id, released}` |
-| `approve_over_budget(p_actor, p_reservation, p_note, p_expected numeric)` | approver | `{id}` |
+| `approve_over_budget(p_actor, p_reservation, p_note, p_expected numeric, p_expected_amount numeric)` | approver | `{id}` |
 | `request_transfer_for(p_actor, p_reservation)` | approver | `{id}` |
 | `reject_over_budget(p_actor, p_reservation, p_note)` | approver | `{id}` |
 | `create_transfer(p_actor, p_from, p_to, p_year int, p_amount numeric, p_reason)` | accounting | `{id}` |
@@ -71,8 +71,8 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 - The reservation ID is the request ID that providers use afterwards.
 - `p_type`, `p_provider` and `p_note` are optional here. The database takes any provider and type; the server checks them against `src/sources.js`. A note has at most 500 characters. The reservation keeps the latest note, and every ledger entry keeps its own.
 - The ledger actor of a settle or release is `p_provider`. Without it: `ERP Adapter` for a settle, the person for a release.
-- `update_reservation`: `p_amount` is the new total, not a difference. Only `HELD` and `PENDING_APPROVAL`. More holds what is available and sends the rest for approval, in an `OPEN` year only. Less first reduces what waits for approval, then releases; also in `CLOSING`. Budget, year and requester never change.
-- `approve_over_budget`: `p_expected` is the waiting amount the approver saw; `STALE` if it changed.
+- `update_reservation`: `p_amount` is the new total, not a difference. Only `HELD` and `PENDING_APPROVAL`. More holds what is available and sends the rest for approval, in an `OPEN` year only and while the requester is still an owner. Less first reduces what waits for approval, then releases; also in `CLOSING`. Budget, year and requester never change.
+- `approve_over_budget`: `p_expected` is the waiting amount and `p_expected_amount` the total the approver saw; `STALE` if either changed.
 - `settle_reservation`: only `HELD`, year `OPEN` or `CLOSING`, actual above the held amount is refused (`INVALID`).
 - `release_reservation`: allowed in every year status, as in the POC (open question).
 - Approving needs an `OPEN` year. Rejecting works in any year.

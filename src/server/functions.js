@@ -12,7 +12,7 @@ export const FUNCTIONS = {
   update_reservation: ['p_actor', 'p_reservation', 'p_amount', 'p_provider', 'p_note'],
   settle_reservation: ['p_actor', 'p_reservation', 'p_actual', 'p_provider', 'p_note'],
   release_reservation: ['p_actor', 'p_reservation', 'p_provider', 'p_note'],
-  approve_over_budget: ['p_actor', 'p_reservation', 'p_note', 'p_expected'],
+  approve_over_budget: ['p_actor', 'p_reservation', 'p_note', 'p_expected', 'p_expected_amount'],
   request_transfer_for: ['p_actor', 'p_reservation'],
   reject_over_budget: ['p_actor', 'p_reservation', 'p_note'],
   create_transfer: ['p_actor', 'p_from', 'p_to', 'p_year', 'p_amount', 'p_reason'],

@@ -51,6 +51,8 @@ const glName = (k) => {
 };
 // Where a reservation comes from. Rows from before the types existed have none.
 const docOf = (r) => [r.type, r.sys, r.ref].filter(Boolean).join(' · ');
+// Rows from before the providers existed have a document type there, which the server refuses.
+const sender = (r) => (REQUESTERS.includes(r.sys) ? r.sys : undefined);
 const ME = { accounting: 'Natcha Srisuk', owner: PEOPLE[0], approver: 'Wipa Chanpen', viewer: 'Auditor' };
 const MGRS = {
   'manager-mkt': { name: 'Siriporn Chaiwat', dept: 'MKT', cos: [CA, CB], title: 'Marketing Manager' },
@@ -909,8 +911,14 @@ export default class BudgetApp extends React.Component {
         L = (k, v, w, c) => ({ k, v, w: w || 400, c: c || '#15222D' });
       const close = { openId: '', note: '', dErr: '' },
         note = S.note || '';
+      // The drawer closes when the request is decided or no longer waits, so then the reason goes outside it.
+      const refusedIn = (r) => {
+        const snap = r.snapshot,
+          waits = !snap || [...snap.resv, ...snap.transfers].some((x) => x.id === o.id && x.st === 'PENDING_APPROVAL');
+        return waits ? { dErr: r.message } : { ...close, toast: r.message };
+      };
       const decide = (fn, args, what, toast) =>
-        act(fn, { ...args, p_note: note }, () => set({ ...close, done: [{ id: o.id, what, note }, ...S.done], toast }), errIn('dErr'));
+        act(fn, { ...args, p_note: note }, () => set({ ...close, done: [{ id: o.id, what, note }, ...S.done], toast }), refusedIn);
       const yOpen = S.years[o.y] === 'OPEN',
         yInfo = o.y + ' is ' + S.years[o.y] + ', so this can no longer be approved. You can still reject it.';
       const base = { show: true, by: o.by + ' · ' + o.at, note, setNote: ev('note'), err: S.dErr || '', close: () => set(close) };
@@ -946,7 +954,7 @@ export default class BudgetApp extends React.Component {
           ok: () =>
             decide(
               'approve_over_budget',
-              { p_reservation: o.id, p_expected: o.over },
+              { p_reservation: o.id, p_expected: o.over, p_expected_amount: o.amt },
               'Approved ' + fmt(o.over) + ' over-budget request',
               o.id + ' approved, full ' + fmt(o.amt) + ' held',
             ),
@@ -1200,7 +1208,7 @@ export default class BudgetApp extends React.Component {
           settle: () => set({ sId: r.id, sAmt: undefined, eId: '', toast: '' }),
           canE: open(r) && yst !== 'CLOSED',
           edit: () => set({ eId: r.id, eAmt: undefined, eNote: '', sId: '', toast: '' }),
-          rel: () => release(r, r.sys),
+          rel: () => release(r, sender(r)),
         })),
       eOn: !!eR,
       eId: eR ? eR.id : '',
@@ -1214,8 +1222,11 @@ export default class BudgetApp extends React.Component {
       eMsg,
       ec: eShut ? '#A3231B' : '#44515B',
       eGo: () =>
-        act('update_reservation', { p_reservation: eR.id, p_amount: eAmt, p_provider: eR.sys, p_note: eNote }, ({ id, held, over }) =>
-          set({ eId: '', toast: id + ' updated: ' + fmt(held) + ' held' + (over ? ', ' + fmt(over) + ' waiting for approval' : '') }),
+        act(
+          'update_reservation',
+          { p_reservation: eR.id, p_amount: eAmt, p_provider: sender(eR) || REQUESTERS[0], p_note: eNote },
+          ({ id, held, over }) =>
+            set({ eId: '', toast: id + ' updated: ' + fmt(held) + ' held' + (over ? ', ' + fmt(over) + ' waiting for approval' : '') }),
         ),
       sOn: !!sR,
       sId: sR ? sR.id : '',

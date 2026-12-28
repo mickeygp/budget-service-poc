@@ -163,3 +163,33 @@ test('CLOSING takes a lower amount only, CLOSED takes nothing', async () => {
   await year('CLOSED');
   await refused('update_reservation', { ...acc, p_reservation: id, p_amount: 800 }, 'YEAR_NOT_OPEN');
 });
+
+test('an approval is refused when the raise was held at once, so only the total changed', async () => {
+  const amount = (p_amount, p_expected) =>
+    t.rpc('set_budget_amount', { ...acc, p_budget: 'bgt_c4v8n1rt', p_year: 2026, p_amount, p_expected, p_reason: '' });
+  const { rows } = await t.db.query("select base from budget_balance('bgt_c4v8n1rt', 2026)");
+  await amount(Number(rows[0].base) + 60000, Number(rows[0].base));
+  await update(CLOUD, 240000);
+  expect(await resv(CLOUD)).toMatchObject({ held: 180000, over: 60000 });
+  const approve = { p_actor: 'approver', p_reservation: CLOUD, p_note: '', p_expected: 60000 };
+  await refused('approve_over_budget', { ...approve, p_expected_amount: 180000 }, 'STALE');
+  await t.rpc('approve_over_budget', { ...approve, p_expected_amount: 240000 });
+});
+
+test('someone who lost the budget can lower a reservation but not raise it', async () => {
+  const { id } = await reserve();
+  const b = (await t.snap()).budgets.find((x) => x.id === TRAVEL);
+  await t.rpc('update_budget', {
+    ...acc,
+    p_budget: TRAVEL,
+    p_name: b.name,
+    p_company: b.co,
+    p_gl: b.gl,
+    p_owners: JSON.stringify([{ t: 'person', n: 'Teerapat Sukjai' }]),
+    p_attrs: JSON.stringify(b.attrs),
+  });
+  await refused('update_reservation', { ...acc, p_reservation: id, p_amount: 1001 }, 'NOT_FOUND');
+  await update(id, 1000, { p_note: 'Still fine' });
+  await update(id, 900);
+  await t.rpc('release_reservation', { ...acc, p_reservation: id });
+});

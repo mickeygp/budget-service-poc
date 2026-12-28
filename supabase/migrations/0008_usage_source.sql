@@ -15,6 +15,19 @@ $$;
 
 /* ---------- reservations ---------- */
 
+-- Only owners may use a budget.
+create function core_check_owner(p_requester text, p_budget text) returns void language plpgsql set search_path = public, pg_temp as $$
+begin
+  if not exists (
+    select 1 from people p
+    join departments d on d.id = p.department_id
+    join budget_owners o on o.budget_id = p_budget and (o.person_id = p.id or o.department_id = d.id or o.company_id = d.company_id)
+    where p.name = p_requester
+  ) then
+    perform fail('NOT_FOUND', 'This person has no such budget');
+  end if;
+end $$;
+
 drop function reserve_budget(text, text, text, int, numeric, text, text);
 create function reserve_budget(p_actor text, p_requester text, p_budget text, p_year int, p_amount numeric, p_source_system text, p_source_ref text,
   p_type text default null, p_note text default null)
@@ -44,14 +57,7 @@ begin
   perform core_check_amount(p_amount);
   perform lock_year(p_year, 'OPEN');
   perform lock_budgets(array[p_budget]);
-  if not exists (
-    select 1 from people p
-    join departments d on d.id = p.department_id
-    join budget_owners o on o.budget_id = p_budget and (o.person_id = p.id or o.department_id = d.id or o.company_id = d.company_id)
-    where p.name = p_requester
-  ) then
-    perform fail('NOT_FOUND', 'This person has no such budget');
-  end if;
+  perform core_check_owner(p_requester, p_budget);
   if (select type from budgets where id = p_budget) = 'POOL' then
     perform fail('INVALID', 'This is a pool. Split it into budgets before using it.');
   end if;
@@ -135,6 +141,7 @@ begin
   perform core_check_amount(p_amount);
   if p_amount > r.amount then
     perform lock_year(r.year, 'OPEN');
+    perform core_check_owner(r.requester, r.budget_id);
     select * into s from budget_balance(r.budget_id, r.year);
     v_move := least(p_amount - r.amount, greatest(s.available, 0));
     v_over := r.over + (p_amount - r.amount) - v_move;
@@ -153,7 +160,8 @@ begin
 end $$;
 
 drop function approve_over_budget(text, text, text);
-create function approve_over_budget(p_actor text, p_reservation text, p_note text, p_expected numeric default null)
+create function approve_over_budget(p_actor text, p_reservation text, p_note text, p_expected numeric default null,
+  p_expected_amount numeric default null)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   a actors := require_role(p_actor, 'approver');
@@ -163,7 +171,7 @@ begin
     perform fail('WRONG_STATUS', r.id || ' is already ' || r.status);
   end if;
   -- The provider can change the amount while the approver is looking at it.
-  if r.over <> p_expected then
+  if r.over <> p_expected or r.amount <> p_expected_amount then
     perform fail('STALE', 'The amount changed. Check the new amount before approving.');
   end if;
   update reservations set status = 'HELD', held = amount, over = 0, waiting_transfer = false where id = r.id;
@@ -383,9 +391,10 @@ revoke all on function reserve_budget(text, text, text, int, numeric, text, text
 revoke all on function settle_reservation(text, text, numeric, text, text) from public, anon, authenticated, service_role;
 revoke all on function release_reservation(text, text, text, text) from public, anon, authenticated, service_role;
 revoke all on function update_reservation(text, text, numeric, text, text) from public, anon, authenticated, service_role;
-revoke all on function approve_over_budget(text, text, text, numeric) from public, anon, authenticated, service_role;
+revoke all on function core_check_owner(text, text) from public, anon, authenticated, service_role;
+revoke all on function approve_over_budget(text, text, text, numeric, numeric) from public, anon, authenticated, service_role;
 grant execute on function update_reservation(text, text, numeric, text, text) to service_role;
-grant execute on function approve_over_budget(text, text, text, numeric) to service_role;
+grant execute on function approve_over_budget(text, text, text, numeric, numeric) to service_role;
 grant execute on function reserve_budget(text, text, text, int, numeric, text, text, text, text) to service_role;
 grant execute on function settle_reservation(text, text, numeric, text, text) to service_role;
 grant execute on function release_reservation(text, text, text, text) to service_role;
