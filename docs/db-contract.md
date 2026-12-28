@@ -15,6 +15,7 @@ change the server sends back a new snapshot. Behaviour comes from `renderVals()`
 | `supabase/migrations/0005_department_from_owners.sql` | Removes the department and project attributes; managers follow the owners |
 | `supabase/migrations/0006_sample_reservation_dates.sql` | Sample data: RSV-2015 is settled after it is reserved |
 | `supabase/migrations/0007_pool_budgets.sql` | Pools: budgets without a G/L account, and splitting them |
+| `supabase/migrations/0008_usage_source.sql` | Usage from other systems: document type, notes and changing a reserved amount |
 | `tests/db/helper.js` | `freshDb()`: in-memory Postgres with all migrations. Run with `bun run test`. |
 
 ## Rules for every function
@@ -27,7 +28,7 @@ change the server sends back a new snapshot. Behaviour comes from `renderVals()`
 - Business errors use `fail(code, message)`. The message is English and shown to the user.
 - Dates use `now()`.
 
-Error codes: `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `NAME_TAKEN`, `LOCKED` (field locked because the budget is used), `YEAR_NOT_OPEN`, `INSUFFICIENT`, `WRONG_STATUS`, `STALE` (someone changed it first), `IN_USE`, `IMMUTABLE`.
+Error codes: `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `NAME_TAKEN`, `LOCKED` (field locked because the budget is used), `YEAR_NOT_OPEN`, `INSUFFICIENT`, `WRONG_STATUS`, `STALE` (someone changed it first), `CONFLICT` (this provider ID is already used for another request), `IN_USE`, `IMMUTABLE`.
 
 ## Read and reset
 
@@ -49,9 +50,9 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 | `split_pool(p_actor, p_budget, p_year int, p_lines jsonb, p_note)` | accounting | `{id, total, budgets}` |
 | `set_budget_amount(p_actor, p_budget, p_year int, p_amount numeric, p_expected numeric, p_reason text)` | accounting | `{type, diff}` |
 | `set_budget_end(p_actor, p_budget, p_last int)`; null = continues | accounting | `{}` |
-| `reserve_budget(p_actor, p_requester, p_budget, p_year int, p_amount numeric, p_source_system, p_source_ref)` | accounting, owner | `{id, held, over, duplicate}` |
-| `settle_reservation(p_actor, p_reservation, p_actual numeric)` | accounting, owner | `{id, actual, released}` |
-| `release_reservation(p_actor, p_reservation)` | accounting, owner | `{id, released}` |
+| `reserve_budget(p_actor, p_requester, p_budget, p_year int, p_amount numeric, p_source_system, p_source_ref, p_type, p_note)` | accounting, owner | `{id, held, over, status, duplicate}` |
+| `settle_reservation(p_actor, p_reservation, p_actual numeric, p_provider, p_note)` | accounting, owner | `{id, actual, released}` |
+| `release_reservation(p_actor, p_reservation, p_provider, p_note)` | accounting, owner | `{id, released}` |
 | `approve_over_budget(p_actor, p_reservation, p_note)` | approver | `{id}` |
 | `request_transfer_for(p_actor, p_reservation)` | approver | `{id}` |
 | `reject_over_budget(p_actor, p_reservation, p_note)` | approver | `{id}` |
@@ -65,7 +66,10 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 - The snapshot has `splits`, newest first: `{id, b, y, at, by, note?, lines: [{b, amt}]}`; `b` is the pool, and `b` in a line is the new budget.
 - After the first split `update_budget` keeps the pool's name and company (`LOCKED`).
 - `set_budget_amount`: `p_amount` is the new base amount (ALLOCATE + ADJUST, without transfers), 0 allowed. For a budget made by a split, the base includes what it got from the pool. `p_expected` is the base the user saw; `STALE` if it changed.
-- `reserve_budget`: the requester must be an owner; the `owner` role may only act for itself. Same system + reference returns the first reservation with `duplicate: true` and reserves nothing.
+- `reserve_budget`: the requester must be an owner; the `owner` role may only act for itself. `p_source_system` is the provider and `p_source_ref` the provider's own ID; together they are unique. The same pair with the same budget, year and amount returns the first reservation with `duplicate: true` and its `status`, and reserves nothing. With another budget, year or amount it is refused (`CONFLICT`).
+- The reservation ID is the request ID that providers use afterwards.
+- `p_type`, `p_provider` and `p_note` are optional here. The database takes any provider and type; the server checks them against `src/sources.js`. A note has at most 500 characters. The reservation keeps the latest note, and every ledger entry keeps its own.
+- The ledger actor of a settle or release is `p_provider`. Without it: `ERP Adapter` for a settle, the person for a release.
 - `settle_reservation`: only `HELD`, year `OPEN` or `CLOSING`, actual above the held amount is refused (`INVALID`).
 - `release_reservation`: allowed in every year status, as in the POC (open question).
 - Approving needs an `OPEN` year. Rejecting works in any year.

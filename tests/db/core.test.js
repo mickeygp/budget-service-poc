@@ -73,10 +73,10 @@ describe('reserve', () => {
     expect(next).toMatchObject({ held: 0, over: 10 });
   });
 
-  test('the same system and reference never reserves twice', async () => {
+  test('the same provider and ID never reserves twice', async () => {
     const a = await reserve({ p_source_ref: 'SAME' });
     const before = await t.snap();
-    expect(await reserve({ p_source_ref: 'SAME', p_amount: 9 })).toEqual({ ...a, duplicate: true });
+    expect(await reserve({ p_source_ref: 'SAME' })).toEqual({ ...a, duplicate: true });
     expect(await t.snap()).toEqual(before);
     expect((await reserve({ p_source_ref: 'SAME', p_source_system: 'Purchase Request' })).duplicate).toBe(false);
   });
