@@ -184,6 +184,7 @@ Available = Amount − Reserved − Consumed
 | หน้า | จุดสำคัญ |
 |---|---|
 | Budget list | จัดกลุ่ม **Year → Company → G/L source → G/L account** เรียง G/L ตามเลขบัญชี |
+| Budget Summary | ดูยอดย้อนหลังของปีงบที่เลือก: timeline ทีละวัน, list และ log ทุกประเภท อ่านอย่างเดียว ทุก role |
 | Budget detail | Overview by year, Ledger, Reservations, Owners & attributes |
 | Create / Edit budget | เลือก Company ก่อน แล้วจึงเลือก source และ G/L account ของ company นั้น |
 | Plan budget, Adjust budget | List, edit, review, view และ Versions |
@@ -192,6 +193,13 @@ Available = Amount − Reserved − Consumed
 | Try a budget | หน้าทดสอบ แทน consumer system |
 
 Profile และตัวสลับ role อยู่มุมขวาบน
+
+### Budget Summary
+
+- Timeline ยึด**ปีงบ** ไม่ใช่ปีปฏิทิน **[ยืนยัน]** เริ่ม 1 ม.ค. หรือวันที่มีรายการแรกถ้าเร็วกว่า ถึงวันนี้ ถ้าปี `CLOSED` จบที่ 31 ธ.ค. หรือรายการสุดท้าย
+- ยอดเป็นยอด ณ สิ้นวันตามเวลาไทย คำนวณจาก ledger ถึงวันนั้น
+- ชื่อ, owners, attributes, G/L account และสถานะปีงบเป็นค่าปัจจุบัน เพราะไม่มีประวัติ ส่วน pending แสดงเฉพาะวันสุดท้าย **[สมมติ]**
+- แสดงเฉพาะ budget ที่มีรายการในปีนั้น **[สมมติ]**
 
 ## 8. Code ใน repo นี้
 
@@ -221,6 +229,8 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | `supabase/migrations/` | table, business rule และข้อมูลตัวอย่าง |
 | `src/server/` | ต่อ database และ Server Action (`functions.js` คือรายชื่อ function ที่เรียกได้) |
 | `src/snapshot.js` | รวมข้อมูลใหม่จาก server กับ draft ที่กำลังพิมพ์ |
+| `src/replay.js` | ช่วงวันและการตัด ledger ตามวันของ Budget Summary |
+| `src/Summary.jsx`, `src/BudgetTable.jsx` | หน้า Budget Summary และตารางที่ใช้ร่วมกับ Budget list |
 | `src/BudgetApp.jsx` | state ของหน้าจอ, view model และการเช็กเบื้องต้นก่อนส่ง |
 | `src/View.jsx` | JSX ของทุกหน้า รับค่าและ handler ผ่าน prop `v` |
 | `src/styles.css` | class ที่ใช้ร่วมกัน ส่วน style อื่นเป็น inline |
@@ -230,7 +240,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 - `bal(budgetId, year, entries?)` คำนวณยอดที่แสดงจาก ledger ส่วน database ใช้ `budget_balance()` ซึ่งเป็นตัวตัดสิน
 - `act(fn, args, after, failed)` เรียก database function และ `touch()` / `flush()` บันทึก draft ของ Plan กับ Adjust อัตโนมัติ
 - `renderVals()` ยาวมาก สร้าง view model ให้ `View` แบ่งด้วย comment เช่น `/* transfer */`
-- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `us` Try a budget, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal
+- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `su` Budget Summary, `us` Try a budget, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal
 - เวลาของรายการใหม่มาจาก database แต่ยังมีเลขปี 2026/2027 hard-code อยู่หลายจุด
 
 ข้อจำกัดที่**ห้ามยกไป production**:

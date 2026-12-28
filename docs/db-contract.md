@@ -13,6 +13,7 @@ change the server sends back a new snapshot. Behaviour comes from `renderVals()`
 | `supabase/migrations/0003_core.sql` | Core functions |
 | `supabase/migrations/0004_planning.sql` | Planning functions |
 | `supabase/migrations/0005_department_from_owners.sql` | Removes the department and project attributes; managers follow the owners |
+| `supabase/migrations/0006_sample_reservation_dates.sql` | Sample data: RSV-2015 is settled after it is reserved |
 | `tests/db/helper.js` | `freshDb()`: in-memory Postgres with all migrations. Run with `bun run test`. |
 
 ## Rules for every function

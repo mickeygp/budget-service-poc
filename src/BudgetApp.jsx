@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { callDatabase } from './server/actions.js';
+import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo } from './replay.js';
 import { mergeSnapshot } from './snapshot.js';
 import View from './View.jsx';
 
@@ -211,6 +212,7 @@ export default class BudgetApp extends React.Component {
     let scr = S.screen ?? p.screen ?? 'list';
     const allow = {
       list: 1,
+      summary: 1,
       detail: 1,
       history: 1,
       plan: role === 'manager' || role === 'accounting',
@@ -294,6 +296,7 @@ export default class BudgetApp extends React.Component {
 
     const navDef = [
       ['list', 'Budget list'],
+      ['summary', 'Budget Summary'],
       ['plan', 'Plan budget', S.plans.filter((x) => (role === 'manager' ? x.st === 'RETURNED' && mine(x) : x.st === 'SUBMITTED')).length],
       [
         'adjust',
@@ -343,94 +346,222 @@ export default class BudgetApp extends React.Component {
             .toLowerCase()
             .includes(q)),
     );
-    const xp = S.xp || {},
-      rows = [];
-    const grp = (lv, k, label, items, dflt, chip) => {
-      const on = !!q || (xp[k] ?? S.xpAll ?? dflt),
-        t = { al: 0, res: 0, con: 0, av: 0, pend: 0 };
-      items.forEach((x) =>
-        Object.keys(t).forEach((f) => {
-          t[f] += x.s[f];
-        }),
-      );
-      const base = Math.max(t.al, t.res + t.con, 1);
-      rows.push({
-        key: k,
-        isG: true,
-        isB: false,
-        lv,
-        on,
-        label,
-        sub: items.length + (items.length === 1 ? ' budget' : ' budgets'),
-        chip: chip || '',
-        cls: chip ? STC[chip] : '',
-        rot: on ? '90deg' : '0deg',
-        pad: '6px 14px 6px ' + (14 + lv * 20) + 'px',
-        bg: ['#D5DFE6', '#E1E9ED', '#EDF2F4', '#F6F8F9'][lv],
-        fw: lv === 3 ? 500 : 600,
-        fs: lv ? '14.5px' : '16px',
-        a1: '',
-        a2: '',
-        owners: '',
-        alloc: fmt(t.al),
-        res: fmt(t.res),
-        con: fmt(t.con),
-        av: fmt(t.av),
-        avc: avc(t.av),
-        pend: '',
-        wc: (t.con / base) * 100 + '%',
-        wr: (t.res / base) * 100 + '%',
-        pct: t.al ? Math.round(((t.res + t.con) / t.al) * 100) + '%' : 'Not set',
-        toggle: () => set({ xp: { ...xp, [k]: !on } }),
+    // it: [{b, g, s}] of one year. o: {rows, xk: state key of the open groups, all, open: ignore closed groups, dflt, leaf}
+    const tree = (yy, it, { rows, xk, all, open, dflt, leaf }) => {
+      const xp = S[xk] || {};
+      const grp = (lv, k, label, items, dflt, chip) => {
+        const on = open || (xp[k] ?? all ?? dflt),
+          t = { al: 0, res: 0, con: 0, av: 0, pend: 0 };
+        items.forEach((x) =>
+          Object.keys(t).forEach((f) => {
+            t[f] += x.s[f];
+          }),
+        );
+        const base = Math.max(t.al, t.res + t.con, 1);
+        rows.push({
+          key: k,
+          isG: true,
+          isB: false,
+          lv,
+          on,
+          label,
+          sub: items.length + (items.length === 1 ? ' budget' : ' budgets'),
+          chip: chip || '',
+          cls: chip ? STC[chip] : '',
+          rot: on ? '90deg' : '0deg',
+          pad: '6px 14px 6px ' + (14 + lv * 20) + 'px',
+          bg: ['#D5DFE6', '#E1E9ED', '#EDF2F4', '#F6F8F9'][lv],
+          fw: lv === 3 ? 500 : 600,
+          fs: lv ? '14.5px' : '16px',
+          a1: '',
+          a2: '',
+          owners: '',
+          alloc: fmt(t.al),
+          res: fmt(t.res),
+          con: fmt(t.con),
+          av: fmt(t.av),
+          avc: avc(t.av),
+          pend: '',
+          wc: (t.con / base) * 100 + '%',
+          wr: (t.res / base) * 100 + '%',
+          pct: t.al ? Math.round(((t.res + t.con) / t.al) * 100) + '%' : 'Not set',
+          toggle: () => set({ [xk]: { ...xp, [k]: !on } }),
+        });
+        return on;
+      };
+      if (!it.length || !grp(0, String(yy), String(yy), it, dflt, S.years[yy])) return;
+      COS.forEach((co) => {
+        const ic = it.filter((x) => x.b.co === co);
+        if (!ic.length || !grp(1, yy + '|' + co, co, ic, true)) return;
+        SRC.forEach((src) => {
+          const is = ic.filter((x) => x.g.src === src);
+          if (!is.length || !grp(2, yy + '|' + co + '|' + src, src, is, true)) return;
+          GL.filter((g) => g.co === co && g.src === src).forEach((g) => {
+            const ig = is.filter((x) => x.g.key === g.key).sort((a, b) => a.b.name.localeCompare(b.b.name));
+            if (!ig.length || !grp(3, yy + '|' + g.key, g.code + ' ' + g.name, ig, true)) return;
+            ig.forEach(({ b, s }) =>
+              rows.push({
+                key: yy + '|' + b.id,
+                isG: false,
+                isB: true,
+                lv: 4,
+                yy,
+                name: b.name,
+                pad: '8px 14px 8px 114px',
+                bg: '#FFFFFF',
+                fw: 400,
+                a1: av(b, 'category') || (av(b, 'costType') ? '' : 'Not set'),
+                a2: av(b, 'costType'),
+                owners: b.owners[0].n.replace(', ' + b.co, '') + (b.owners.length > 1 ? ' +' + (b.owners.length - 1) : ''),
+                alloc: dash(s.al, s.al),
+                res: dash(s.al, s.res),
+                con: dash(s.al, s.con),
+                av: dash(s.al, s.av),
+                avc: avc(s.av),
+                pend: s.pend ? fmt(s.pend) : '',
+                wc: s.wc,
+                wr: s.wr,
+                pct: live(b, yy) ? s.pct : 'Ended ' + b.last,
+                ...leaf(b, yy),
+              }),
+            );
+          });
+        });
       });
-      return on;
     };
+    const rows = [];
     allY
       .slice()
       .reverse()
       .filter((yy) => !ly || String(yy) === ly)
-      .forEach((yy) => {
-        const it = match.filter((b) => inYear(b, yy)).map((b) => ({ b, g: gla(b.gl), s: this.bal(b.id, yy) }));
-        if (!it.length || !grp(0, String(yy), String(yy), it, yy === 2026 || !!ly, S.years[yy])) return;
-        COS.forEach((co) => {
-          const ic = it.filter((x) => x.b.co === co);
-          if (!ic.length || !grp(1, yy + '|' + co, co, ic, true)) return;
-          SRC.forEach((src) => {
-            const is = ic.filter((x) => x.g.src === src);
-            if (!is.length || !grp(2, yy + '|' + co + '|' + src, src, is, true)) return;
-            GL.filter((g) => g.co === co && g.src === src).forEach((g) => {
-              const ig = is.filter((x) => x.g.key === g.key).sort((a, b) => a.b.name.localeCompare(b.b.name));
-              if (!ig.length || !grp(3, yy + '|' + g.key, g.code + ' ' + g.name, ig, true)) return;
-              ig.forEach(({ b, s }) =>
-                rows.push({
-                  key: yy + '|' + b.id,
-                  isG: false,
-                  isB: true,
-                  lv: 4,
-                  yy,
-                  name: b.name,
-                  pad: '8px 14px 8px 114px',
-                  bg: '#FFFFFF',
-                  fw: 400,
-                  a1: av(b, 'category') || (av(b, 'costType') ? '' : 'Not set'),
-                  a2: av(b, 'costType'),
-                  owners: b.owners[0].n.replace(', ' + b.co, '') + (b.owners.length > 1 ? ' +' + (b.owners.length - 1) : ''),
-                  alloc: dash(s.al, s.al),
-                  res: dash(s.al, s.res),
-                  con: dash(s.al, s.con),
-                  av: dash(s.al, s.av),
-                  avc: avc(s.av),
-                  pend: s.pend ? fmt(s.pend) : '',
-                  wc: s.wc,
-                  wr: s.wr,
-                  pct: live(b, yy) ? s.pct : 'Ended ' + b.last,
-                  open: () => go('detail', { bid: b.id, y: yy, tab: 'overview' }),
-                }),
-              );
-            });
-          });
+      .forEach((yy) =>
+        tree(
+          yy,
+          match.filter((b) => inYear(b, yy)).map((b) => ({ b, g: gla(b.gl), s: this.bal(b.id, yy) })),
+          {
+            rows,
+            xk: 'xp',
+            all: S.xpAll,
+            open: !!q,
+            dflt: yy === 2026 || !!ly,
+            leaf: (b) => ({ open: () => go('detail', { bid: b.id, y: yy, tab: 'overview' }) }),
+          },
+        ),
+      );
+
+    /* budget summary: one budget year at the end of a chosen day */
+    const summary = () => {
+      const vis = S.ledger.filter((e) => !scoped || owns(byId(e.b))),
+        yrs = allY.filter((n) => vis.some((e) => e.y === n));
+      if (!yrs.length) return { none: true };
+      const now = today(),
+        want = Number(S.sy || now.slice(0, 4)),
+        yy = yrs.includes(want) ? want : yrs.at(-1),
+        all = vis.filter((e) => e.y === yy),
+        { start, end } = replayRange(all, yy, S.years[yy], now),
+        day = S.sd && S.sd >= start && S.sd <= end ? S.sd : end,
+        past = day < end;
+      const inY = S.budgets.filter((b) => all.some((e) => e.b === b.id)),
+        sel = inY.find((b) => b.id === S.sb),
+        led = sel ? all.filter((e) => e.b === sel.id) : all,
+        until = upTo(all, day),
+        days = eventDays(led),
+        n = daysBetween(start, end),
+        pick = (d) => () => set({ sd: d === end ? '' : d });
+      const prev = days.filter((d) => d < day).at(-1),
+        next = days.find((d) => d > day),
+        long = (d) =>
+          new Date(d).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
+        at = (d) => (n ? daysBetween(start, d) / n : 1);
+      // Month labels, thinned out when the range is longer than a year.
+      const firsts = Array.from({ length: n + 1 }, (_, i) => addDays(start, i)).filter((d) => d.endsWith('-01')),
+        step = Math.ceil(firsts.length / 12);
+      const sRows = [];
+      tree(
+        yy,
+        // An approval that is still open has no history, so it shows only on the last day.
+        inY.map((b) => {
+          const s = this.bal(b.id, yy, until);
+          return { b, g: gla(b.gl), s: past ? { ...s, pend: 0 } : s };
+        }),
+        {
+          rows: sRows,
+          xk: 'sxp',
+          dflt: true,
+          leaf: (b) => ({
+            sel: b.id === sel?.id,
+            bg: b.id === sel?.id ? '#E2ECF6' : '#FFFFFF',
+            open: () => set({ sb: b.id === sel?.id ? '' : b.id }),
+          }),
+        },
+      );
+      const EVN = {
+        ALLOCATE: 'Amount set',
+        ADJUST: 'Amount changed',
+        TRANSFER_IN: 'Transfer in',
+        TRANSFER_OUT: 'Transfer out',
+        RESERVE: 'Reserved',
+        CONSUME: 'Used',
+        RELEASE: 'Released',
+      };
+      const log = upTo(led, day)
+        .map((e, i) => ({ e, i }))
+        .sort((a, b) => (a.e.at === b.e.at ? b.i - a.i : a.e.at < b.e.at ? 1 : -1))
+        .map(({ e }) => {
+          const r = S.resv.find((x) => x.id === e.ref);
+          return {
+            at: e.at,
+            hot: dayOf(e) === day,
+            ev: EVN[e.t],
+            cls: LTC[e.t],
+            name: nm(e.b),
+            co: coOf(e.b),
+            id: e.ref,
+            ref: r ? r.sys + ' ' + r.ref : '',
+            by: r ? r.by : e.by,
+            via: r ? 'via ' + e.by : '',
+            amt: EFF[e.t] ? signed(EFF[e.t] * e.amt) : fmt(e.amt),
+            ac: chg(EFF[e.t] * e.amt),
+          };
         });
-      });
+      const hot = log.filter((x) => x.hot).length;
+      return {
+        y: String(yy),
+        yrs: yrs.map(String),
+        setY: (e) => set({ sy: e.target.value, sd: '' }),
+        st: S.years[yy],
+        cls: STC[S.years[yy]],
+        n,
+        i: daysBetween(start, day),
+        slide: (e) => pick(addDays(start, Number(e.target.value)))(),
+        day: long(day),
+        first: long(start),
+        last: long(end),
+        isNow: day === now,
+        past,
+        hot: hot ? hot + (hot === 1 ? ' entry' : ' entries') + ' on this day' : 'No entries on this day',
+        marks: days.map((d) => ({ d, at: at(d), on: d === day })),
+        ticks: firsts
+          .filter((_, i) => i % step === 0)
+          .map((d) => ({
+            d,
+            at: at(d),
+            t: new Date(d).toLocaleDateString('en-GB', {
+              timeZone: 'UTC',
+              month: 'short',
+              ...(d.slice(5, 7) === '01' || n > 366 ? { year: '2-digit' } : {}),
+            }),
+          })),
+        prev: prev && pick(prev),
+        next: next && pick(next),
+        toEnd: past ? pick(end) : null,
+        rows: sRows,
+        log,
+        sel: sel ? sel.name + ', ' + sel.co : '',
+        clear: () => set({ sb: '' }),
+      };
+    };
+    const su = scr === 'summary' ? summary() : null;
 
     /* detail */
     const B = byId(bid),
@@ -1944,6 +2075,7 @@ export default class BudgetApp extends React.Component {
       can: { acc: role === 'accounting' },
       is: {
         list: scr === 'list',
+        summary: scr === 'summary',
         detail: scr === 'detail',
         form: scr === 'form',
         transfer: scr === 'transfer',
@@ -1962,6 +2094,7 @@ export default class BudgetApp extends React.Component {
       pr,
       us,
       hi,
+      su,
       yrs: allY.map((n) => ({ y: String(n) })),
       openYrs: allY.filter((n) => S.years[n] === 'OPEN').map((n) => ({ y: String(n) })),
       showEnded: !!S.showEnded,
