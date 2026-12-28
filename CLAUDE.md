@@ -53,17 +53,20 @@ Consumer systems ──► Budget Service ──► Adapter ──► D365BC / P
 | Settle | ปิดรายการจองด้วยยอดจริง: `CONSUME` ตามจริง และ `RELEASE` ส่วนที่เหลือ เช่น จอง 200,000 ใช้จริง 195,000 คืน 5,000 |
 | Release | คืนเงินที่จองกลับเข้างบ เพราะยกเลิกหรือใช้ไม่หมด |
 | Transfer | ย้ายเงินระหว่าง budget |
+| Pool | งบที่กันเงินก้อนไว้ก่อนโดยยังไม่มี G/L account ใช้หรือจองไม่ได้จนกว่าจะ Split |
+| Split | แตกเงินจาก Pool เป็นงบ Standard ที่สร้างใหม่ |
 | **Owner** | **คน แผนก หรือ company ที่ "ใช้" งบได้** ไม่ใช่คนที่สร้างหรือดูแลงบ |
 
 ## 4. Domain model
 
 ```text
-Budget              id (uid), name, companyId, glAccountId, owners[], attributes{}, lastYear?
+Budget              id (uid), type STANDARD | POOL, name, companyId, glAccountId?, owners[], attributes{}, lastYear?
 YearlyAmount        budgetId + year (ยอดคำนวณจาก ledger)
 LedgerEntry         append-only: ALLOCATE | ADJUST | TRANSFER_IN | TRANSFER_OUT
                                  | RESERVE | RELEASE | CONSUME
 Reservation         budgetId, year, amount, held, over, status, sourceSystem, sourceRef, requester
 Transfer            from, to, year, amount, reason, status, decision
+Split               pool, year, note, lines[] (งบใหม่ + ยอด)
 Plan                company, department, year, lines[], versions[], status
 Adjustment          company, department, year, reason, lines[], versions[], status
 FiscalYear          year, status OPEN | CLOSING | CLOSED
@@ -85,8 +88,9 @@ Available = Amount − Reserved − Consumed
 - **ไม่มี Budget code แล้ว [ยืนยัน]** ห้ามเพิ่มกลับ (คนละอย่างกับ G/L account code ที่ยังใช้อยู่)
 - ชื่อห้ามซ้ำใน company เดียวกัน ข้าม company ซ้ำได้ **[ยืนยัน]** (POC เทียบโดยไม่สนตัวพิมพ์เล็กใหญ่)
 - Budget เป็นตัวตนถาวร ใช้ ID เดิมทุกปี สิ่งที่เปลี่ยนตามปีคือยอด ไม่มี carry-forward **[ยืนยัน]**
-- 1 budget ผูกกับ G/L account เดียว แต่หลาย budget ใช้ G/L account เดียวกันได้ (N:1) **[ยืนยัน]**
-- เมื่อถูกใช้แล้ว ชื่อ, company และ G/L account จะ lock ส่วน owners, attributes, ยอดรายปี และ transfer ยังเปลี่ยนได้ "ใช้แล้ว" ใน POC หมายถึงมี reservation อย่างน้อย 1 รายการ
+- มี 2 type: **Standard** ต้องมี G/L account และใช้งบได้ ส่วน **Pool** ไม่มี G/L account และใช้ไม่ได้จนกว่าจะ Split **[ยืนยัน]** เปลี่ยน type หลังสร้างไม่ได้ **[สมมติ]**
+- งบ Standard 1 budget ผูกกับ G/L account เดียว แต่หลาย budget ใช้ G/L account เดียวกันได้ (N:1) **[ยืนยัน]**
+- เมื่อถูกใช้แล้ว ชื่อ, company และ G/L account จะ lock ส่วน owners, attributes, ยอดรายปี และ transfer ยังเปลี่ยนได้ "ใช้แล้ว" ใน POC หมายถึงมี reservation อย่างน้อย 1 รายการ สำหรับ Pool หมายถึง Split ไปแล้วอย่างน้อย 1 ครั้ง **[สมมติ]**
 
 ### Company
 
@@ -111,7 +115,7 @@ Available = Amount − Reserved − Consumed
 
 | Role | เห็นข้อมูล | ทำได้ |
 |---|---|---|
-| Accounting | ทุก company | สร้าง/แก้ budget, เปลี่ยนยอด, transfer, approve Plan/Adjust, ปิดปี, จัดการ Attributes |
+| Accounting | ทุก company | สร้าง/แก้ budget, เปลี่ยนยอด, Split Pool, transfer, approve Plan/Adjust, ปิดปี, จัดการ Attributes |
 | Manager | แผนกที่ดูแล | สร้าง Plan และ Adjust, ดู list และ history |
 | Budget Owner | งบที่ตัวเองใช้ได้ | ดู list และ history, ใช้งบผ่านระบบต้นทาง |
 | Approver | ทุก company | approve การใช้เกินงบและ transfer |
@@ -142,11 +146,24 @@ Available = Amount − Reserved − Consumed
 - Accounting เปลี่ยนยอดของ budget เดียวได้จากหน้า detail โดยไม่ผ่าน Approver **[สมมติ]**
 - ยอดใหม่ต้องไม่ทำให้ Available ติดลบ
 
+### Pool และ Split
+
+- Accounting สร้าง Pool เพื่อกันเงินไว้ เช่น งบ project แล้ว Split เป็นงบจริงทีหลัง **[ยืนยัน]**
+- Split ทำโดย Accounting และ**ไม่ต้องผ่าน Approver [ยืนยัน]** 1 ครั้งแตกได้หลายงบ และต้องสำเร็จทั้งชุด
+- Split สร้างงบ Standard ใหม่ใน company เดียวกันเท่านั้น ย้ายไปงบที่มีอยู่แล้วใช้ Transfer
+- Ledger ใช้ `TRANSFER_OUT` + `TRANSFER_IN` โดย ref เป็นเลข Split (`SPL-001`)
+- ทำได้เฉพาะปีที่ `OPEN` และรวมกันไม่เกิน Available ของ Pool
+- งบใหม่ใช้ owners และ attributes ของ Pool เป็นค่าเริ่มต้น แก้ owners ได้ตอน Split **[สมมติ]**
+- Owner ของ Pool ใช้เงินไม่ได้ แต่กำหนดว่าใครเห็น Pool **[สมมติ]**
+- Accounting approve งบใหม่ใน Plan เป็น Pool ได้ Manager ยังเลือกเองไม่ได้ **[สมมติ]**
+- ยอดปีก่อนใน Prepare next year และ Plan เป็นยอดหลัง Split จึงไม่นับซ้ำ **[สมมติ]**
+- ยังไม่มีการยกเลิก Split ถ้าแตกผิดให้ใช้ Transfer ย้ายกลับ
+
 ### Plan budget (ขอหลายงบสำหรับปีหน้า)
 
 - Manager สร้างคำขอหลาย budget ในใบเดียว → Accounting approve → ระบบสร้าง budget จริงและตั้งยอด **[ยืนยัน]**
 - เริ่มจากงบปีก่อนได้: ยอดเดิม, ยอดที่ใช้จริง หรือ ±%
-- งบใหม่ต้องมีเหตุผล ส่วน G/L account ให้ Accounting เลือกตอน approve
+- งบใหม่ต้องมีเหตุผล ส่วน type และ G/L account ให้ Accounting เลือกตอน approve
 - งบใหม่ได้แผนกในคำขอเป็น owner
 
 ### Adjust budget (แก้กลางปี)
@@ -177,18 +194,20 @@ Available = Amount − Reserved − Consumed
 | `CLOSED` | ไม่ได้ | ไม่ได้ |
 
 - Accounting เป็นคนสั่งปิดปี ก่อน `CLOSED` ต้อง release รายการค้าง หรือยืนยันว่าจะจัดการเอง
+- ก่อนเปลี่ยนเป็น `CLOSING` ระบบเตือนถ้ามี Pool ที่ยังมียอดเหลือ แต่ไม่ block **[สมมติ]**
 - "Prepare next year" ช่วยตั้งยอดปีถัดไปทั้งหมดในครั้งเดียว เลือก Continue, Skip หรือ End ต่อ budget
 
 ## 7. หน้าจอ
 
 | หน้า | จุดสำคัญ |
 |---|---|
-| Budget list | จัดกลุ่ม **Year → Company → G/L source → G/L account** เรียง G/L ตามเลขบัญชี |
+| Budget list | จัดกลุ่ม **Year → Company → G/L source → G/L account** เรียง G/L ตามเลขบัญชี ส่วน Pool อยู่กลุ่ม **Pools** ใต้ company |
 | Budget Summary | ดูยอดย้อนหลังของปีงบที่เลือก: timeline ทีละวัน, list และ log ทุกประเภท อ่านอย่างเดียว ทุก role |
-| Budget detail | Overview by year, Ledger, Reservations, Owners & attributes |
-| Create / Edit budget | เลือก Company ก่อน แล้วจึงเลือก source และ G/L account ของ company นั้น |
+| Budget detail | Overview by year, Ledger, Reservations, Owners & attributes (Pool มี Budgets from this pool แทน Reservations) |
+| Split | แตก Pool เป็นหลายงบ เปิดจากหน้า detail ของ Pool |
+| Create / Edit budget | เลือก type, Company แล้วจึงเลือก source และ G/L account ของ company นั้น (Pool ไม่มี G/L) |
 | Plan budget, Adjust budget | List, edit, review, view และ Versions |
-| History | แยก tab **Use** และ **Transfer** |
+| History | แยก tab **Use** และ **Transfer** (รวม Split) |
 | Transfer, Approval inbox, Fiscal year, Prepare next year, Attributes | ตาม flow ด้านบน |
 | Try a budget | หน้าทดสอบ แทน consumer system |
 
@@ -231,6 +250,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | `supabase/migrations/` | table, business rule และข้อมูลตัวอย่าง |
 | `src/server/` | ต่อ database และ Server Action (`functions.js` คือรายชื่อ function ที่เรียกได้) |
 | `src/snapshot.js` | รวมข้อมูลใหม่จาก server กับ draft ที่กำลังพิมพ์ |
+| `src/split.js`, `src/SplitPool.jsx` | การเช็กและยอดของ Pool กับหน้า Split |
 | `src/replay.js` | ช่วงวันและการตัด ledger ตามวันของ Budget Summary |
 | `src/export.js` | สร้าง file Excel ของ Budget Summary |
 | `src/Summary.jsx`, `src/BudgetTable.jsx` | หน้า Budget Summary และตารางที่ใช้ร่วมกับ Budget list |
@@ -243,7 +263,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 - `bal(budgetId, year, entries?)` คำนวณยอดที่แสดงจาก ledger ส่วน database ใช้ `budget_balance()` ซึ่งเป็นตัวตัดสิน
 - `act(fn, args, after, failed)` เรียก database function และ `touch()` / `flush()` บันทึก draft ของ Plan กับ Adjust อัตโนมัติ
 - `renderVals()` ยาวมาก สร้าง view model ให้ `View` แบ่งด้วย comment เช่น `/* transfer */`
-- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `su` Budget Summary, `us` Try a budget, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal
+- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `su` Budget Summary, `us` Try a budget, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal, `sp` Split
 - เวลาของรายการใหม่มาจาก database แต่ยังมีเลขปี 2026/2027 hard-code อยู่หลายจุด
 
 ข้อจำกัดที่**ห้ามยกไป production**:
@@ -259,7 +279,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | Doc เดิม | ปัจจุบัน |
 |---|---|
 | ERP คือ D365BC อย่างเดียว | มี D365BC และ Peak |
-| Mapping ไป G/L groom แยก | เลือก G/L account ตอนสร้าง budget |
+| Mapping ไป G/L groom แยก | เลือก G/L account ตอนสร้าง budget หรือสร้างเป็น Pool แล้วเลือกตอน Split |
 | อ้างอิงด้วยรหัสแบบ `MKT-TRAVEL` | ใช้ uid กับชื่อ ไม่มี code |
 | Owner คือเจ้าของ budget | Owner คือผู้ใช้งบได้ |
 | Attribute `department` และ `project` | ตัดออก แผนกดูจาก owner |
