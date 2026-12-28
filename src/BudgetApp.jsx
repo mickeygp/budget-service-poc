@@ -872,7 +872,7 @@ export default class BudgetApp extends React.Component {
     const T =
       S.tf ||
       (p.prefill === 'yes'
-        ? { y: 2027, from: 'bgt_2tr9e5cd', to: 'bgt_m0a7x4jp', amt: 50000, reason: 'Covers TR-26-0144' }
+        ? { y: 2027, from: 'bgt_2tr9e5cd', to: 'bgt_m0a7x4jp', amt: 50000, reason: 'Covers tr_26_0144' }
         : { y: 2026, from: '', to: '', amt: 0, reason: '' });
     const tCo = T.to ? coOf(T.to) : T.from ? coOf(T.from) : T.co || CA;
     const st = (o) => set({ tf: { ...T, ...o } });

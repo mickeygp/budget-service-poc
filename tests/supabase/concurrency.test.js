@@ -20,7 +20,8 @@ const reserve = (ref, amount) =>
     p_budget: EVENT,
     p_year: 2026,
     p_amount: amount,
-    p_source_system: 'Purchase Request',
+    p_source_system: 'ProcureApp',
+    p_type: 'Purchase Request',
     p_source_ref: ref,
   });
 const balance = (s) => {

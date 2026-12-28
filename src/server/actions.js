@@ -2,6 +2,7 @@
 
 import { rpc, RuleError } from './db.js';
 import { FUNCTIONS } from './functions.js';
+import { sourceError } from '../sources.js';
 
 const BROKEN = 'Something went wrong. Try again in a moment.';
 
@@ -11,6 +12,8 @@ export async function callDatabase(fn, args) {
   const params = Object.fromEntries(FUNCTIONS[fn].map((k) => [k, args?.[k] ?? null]));
   const out = { ok: true };
   try {
+    const wrong = sourceError(fn, params);
+    if (wrong) throw new RuleError('INVALID', wrong);
     out.result = await rpc(fn, params);
   } catch (e) {
     if (!(e instanceof RuleError)) console.error(e);

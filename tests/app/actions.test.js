@@ -33,6 +33,22 @@ test('a refused change returns its reason and the current data', async () => {
   expect(r.snapshot.transfers.length).toBe(3);
 });
 
+test('an unknown type is refused before the database', async () => {
+  const before = (await t.snap()).resv.length;
+  const r = await callDatabase('reserve_budget', {
+    p_actor: 'accounting',
+    p_requester: 'Pakorn Wattanakul',
+    p_budget: 'bgt_m0a7x4jp',
+    p_year: 2026,
+    p_amount: 1,
+    p_source_system: 'ProcureApp',
+    p_source_ref: 'pr_1',
+    p_type: 'x',
+  });
+  expect(r).toMatchObject({ ok: false, code: 'INVALID', message: 'Unknown type' });
+  expect(r.snapshot.resv.length).toBe(before);
+});
+
 test('unknown functions never reach the database', async () => {
   for (const fn of ['add_entry', 'constructor', 'get_snapshot; drop table budgets', null, {}])
     expect(await callDatabase(fn, {})).toMatchObject({ ok: false, code: 'NOT_FOUND' });

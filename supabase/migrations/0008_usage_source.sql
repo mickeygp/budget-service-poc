@@ -246,8 +246,138 @@ language sql stable security definer set search_path = public, pg_temp as $$
   )
 $$;
 
+/* ---------- sample data ---------- */
+
+create or replace function reset_sample_data() returns jsonb
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  s jsonb := sample_data();
+  x jsonb;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('reset', 0));
+  perform set_config('app.resetting', 'on', true);
+  -- Not truncate: someone who opens the page during a reset must see the old data, not empty tables.
+  -- "where true" because Supabase refuses a delete without a condition.
+  delete from adjustment_versions where true;
+  delete from adjustments where true;
+  delete from plan_versions where true;
+  delete from plans where true;
+  delete from transfers where true;
+  delete from reservations where true;
+  delete from ledger_entries where true;
+  delete from budget_split_lines where true;
+  delete from budget_splits where true;
+  delete from budget_attributes where true;
+  delete from budget_owners where true;
+  delete from budgets where true;
+  delete from attribute_definitions where true;
+  delete from fiscal_years where true;
+  delete from actor_scopes where true;
+  delete from actors where true;
+  delete from gl_accounts where true;
+  delete from people where true;
+  delete from departments where true;
+  delete from companies where true;
+  perform set_config('app.resetting', 'off', true);
+
+  insert into companies (id, name) select v ->> 'id', v ->> 'name' from jsonb_array_elements(s -> 'companies') with ordinality t (v, i) order by i;
+  insert into departments (id, company_id, code)
+    select v ->> 'id', c.id, v ->> 'code' from jsonb_array_elements(s -> 'departments') with ordinality t (v, i)
+    join companies c on c.name = v ->> 'company' order by i;
+  insert into people (id, name, department_id)
+    select v ->> 'id', v ->> 'name', d.id from jsonb_array_elements(s -> 'people') with ordinality t (v, i)
+    join (departments d join companies c on c.id = d.company_id) on d.code || ', ' || c.name = v ->> 'department' order by i;
+  insert into gl_accounts (id, company_id, source, code, name)
+    select c.id || ':' || (v ->> 'source') || ':' || (v ->> 'code'), c.id, v ->> 'source', v ->> 'code', v ->> 'name'
+    from jsonb_array_elements(s -> 'gl') v join companies c on c.name = v ->> 'company';
+  insert into actors (id, role, name) select v ->> 'id', v ->> 'role', v ->> 'name' from jsonb_array_elements(s -> 'actors') v;
+  insert into actor_scopes (actor_id, department_id)
+    select v ->> 'id', d.id from jsonb_array_elements(s -> 'actors') v, jsonb_array_elements_text(v -> 'scopes') n
+    join (departments d join companies c on c.id = d.company_id) on d.code || ', ' || c.name = n;
+  insert into fiscal_years (year, status) select key::int, value from jsonb_each_text(s -> 'years');
+  insert into attribute_definitions (key, type, options, is_default, is_external)
+    select v ->> 'k', v ->> 'type',
+      case when v ? 'ext' then '{}' else array(select jsonb_array_elements_text(v -> 'opts')) end,
+      coalesce((v ->> 'sys')::boolean, false), coalesce((v ->> 'ext')::boolean, false)
+    from jsonb_array_elements(s -> 'adefs') with ordinality t (v, i) order by i;
+
+  for x in select v from jsonb_array_elements(s -> 'budgets') with ordinality t (v, i) order by i loop
+    insert into budgets (id, name, company_id, gl_account_id, type)
+      select x ->> 'id', x ->> 'name', c.id, g.id, coalesce(x ->> 'type', 'STANDARD') from companies c
+      left join gl_accounts g on g.company_id = c.id and c.name || '|' || g.source || ':' || g.code = x ->> 'gl'
+      where c.name = x ->> 'co';
+    perform set_owners(x ->> 'id', x -> 'owners');
+    perform set_attributes(x ->> 'id', x -> 'attrs');
+  end loop;
+
+  insert into ledger_entries (at, budget_id, year, type, amount, ref, actor, note)
+    select bkk(v ->> 'at'), v ->> 'b', (v ->> 'y')::int, v ->> 't', (v ->> 'amt')::numeric, v ->> 'ref', v ->> 'by', v ->> 'note'
+    from jsonb_array_elements(s -> 'ledger') with ordinality t (v, i) order by i;
+  insert into reservations (id, budget_id, year, amount, held, over, actual, status, source_system, source_ref, requester, type, note, currency_note, requested_at)
+    select v ->> 'id', v ->> 'b', (v ->> 'y')::int, (v ->> 'amt')::numeric, (v ->> 'held')::numeric, (v ->> 'over')::numeric,
+      (v ->> 'act')::numeric, v ->> 'st', v ->> 'sys', v ->> 'ref', v ->> 'by', v ->> 'type', v ->> 'note', v ->> 'fx', bkk(v ->> 'at')
+    from jsonb_array_elements(s -> 'resv') with ordinality t (v, i) order by i;
+  insert into transfers (id, from_budget_id, to_budget_id, year, amount, reason, status, requested_by, requested_at, decided_by, decided_at, decision_note)
+    select v ->> 'id', v ->> 'from', v ->> 'to', (v ->> 'y')::int, (v ->> 'amt')::numeric, v ->> 'reason', v ->> 'st', v ->> 'by',
+      bkk(v ->> 'at'), v ->> 'dBy', bkk(v ->> 'dAt'), v ->> 'dNote'
+    from jsonb_array_elements(s -> 'transfers') with ordinality t (v, i) order by i desc;
+
+  insert into budget_splits (id, pool_id, year, note, created_by, created_at)
+    select v ->> 'id', v ->> 'b', (v ->> 'y')::int, v ->> 'note', v ->> 'by', bkk(v ->> 'at')
+    from jsonb_array_elements(s -> 'splits') with ordinality t (v, i) order by i desc;
+  insert into budget_split_lines (budget_id, split_id, amount)
+    select n ->> 'b', v ->> 'id', (n ->> 'amt')::numeric
+    from jsonb_array_elements(s -> 'splits') v, jsonb_array_elements(v -> 'lines') with ordinality t (n, i) order by i;
+
+  insert into plans (id, department_id, year, status, lines, created_by, submitted_at, decided_by, decided_at, note)
+    select v ->> 'id', d.id, (v ->> 'y')::int, v ->> 'st', v -> 'lines', v ->> 'by', bkk(v ->> 'at'), v ->> 'dBy', bkk(v ->> 'dAt'), v ->> 'note'
+    from jsonb_array_elements(s -> 'plans') with ordinality t (v, i)
+    join (departments d join companies c on c.id = d.company_id) on d.code = v ->> 'dept' and c.name = v ->> 'co' order by i;
+  insert into plan_versions (plan_id, number, submitted_at, submitted_by, lines, reason, status, decided_by, decided_at, note)
+    select v ->> 'id', (n ->> 'n')::int, bkk(n ->> 'at'), n ->> 'by', n -> 'lines', n ->> 'reason', n ->> 'st', n ->> 'dBy', bkk(n ->> 'dAt'), n ->> 'note'
+    from jsonb_array_elements(s -> 'plans') v, jsonb_array_elements(v -> 'vers') n;
+  insert into adjustments (id, department_id, year, reason, status, lines, created_by, submitted_at, decided_by, decided_at, note)
+    select v ->> 'id', d.id, (v ->> 'y')::int, v ->> 'reason', v ->> 'st', v -> 'lines', v ->> 'by', bkk(v ->> 'at'), v ->> 'dBy', bkk(v ->> 'dAt'), v ->> 'dNote'
+    from jsonb_array_elements(s -> 'adjs') with ordinality t (v, i)
+    join (departments d join companies c on c.id = d.company_id) on d.code = v ->> 'dept' and c.name = v ->> 'co' order by i;
+  insert into adjustment_versions (adjustment_id, number, submitted_at, submitted_by, lines, reason, status, decided_by, decided_at, note)
+    select v ->> 'id', (n ->> 'n')::int, bkk(n ->> 'at'), n ->> 'by', n -> 'lines', n ->> 'reason', n ->> 'st', n ->> 'dBy', bkk(n ->> 'dAt'), n ->> 'note'
+    from jsonb_array_elements(s -> 'adjs') v, jsonb_array_elements(v -> 'vers') n;
+
+  perform setval('reservation_no', (select max(substr(id, 5)::int) from reservations));
+  perform setval('transfer_no', (select max(substr(id, 5)::int) from transfers));
+  perform setval('split_no', (select max(substr(id, 5)::int) from budget_splits));
+  perform setval('plan_no', (select max(substr(id, 5)::int) from plans));
+  perform setval('adjustment_no', (select max(substr(id, 5)::int) from adjustments));
+  return '{}';
+end $$;
+
+-- What the old rows called the source system was the document type.
+alter function sample_data() rename to sample_data_0007;
+create function sample_data() returns jsonb language sql immutable set search_path = public, pg_temp as $$
+  select s || jsonb_build_object(
+    'resv', (
+      select jsonb_agg(v || jsonb_build_object(
+          'type', v ->> 'sys',
+          'sys', case v ->> 'sys' when 'Travel Request' then 'TravelApp' else 'ProcureApp' end,
+          'ref', lower(replace(v ->> 'ref', '-', '_')))
+        || case when v ->> 'id' = 'RSV-2160' then '{"note": "Extra storage"}' else '{}' end::jsonb order by i)
+      from jsonb_array_elements(s -> 'resv') with ordinality t (v, i)),
+    'ledger', (
+      select jsonb_agg(v || jsonb_build_object('by', case v ->> 'by'
+            when 'Travel Request' then 'TravelApp'
+            when 'Purchase Request' then 'ProcureApp'
+            when 'ERP Adapter' then (
+              select split_part(split_part(b ->> 'gl', '|', 2), ':', 1) from jsonb_array_elements(s -> 'budgets') b where b ->> 'id' = v ->> 'b')
+            else v ->> 'by' end)
+        || case when v ->> 'ref' = 'RSV-2160' then '{"note": "Extra storage"}' else '{}' end::jsonb order by i)
+      from jsonb_array_elements(s -> 'ledger') with ordinality t (v, i)))
+  from sample_data_0007() s
+$$;
+
 /* ---------- privileges ---------- */
 
+revoke all on function sample_data() from public, anon, authenticated, service_role;
 revoke all on function add_entry(text, int, text, numeric, text, text, text) from public, anon, authenticated, service_role;
 revoke all on function reserve_budget(text, text, text, int, numeric, text, text, text, text) from public, anon, authenticated, service_role;
 revoke all on function settle_reservation(text, text, numeric, text, text) from public, anon, authenticated, service_role;

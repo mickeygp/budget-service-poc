@@ -540,7 +540,7 @@
    "t": "RESERVE",
    "amt": 260000,
    "ref": "RSV-1043",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2025-04-28 16:05",
@@ -549,7 +549,7 @@
    "t": "CONSUME",
    "amt": 255000,
    "ref": "RSV-1043",
-   "by": "ERP Adapter"
+   "by": "Peak"
   },
   {
    "at": "2025-04-28 16:05",
@@ -558,7 +558,7 @@
    "t": "RELEASE",
    "amt": 5000,
    "ref": "RSV-1043",
-   "by": "ERP Adapter"
+   "by": "Peak"
   },
   {
    "at": "2025-04-20 10:20",
@@ -567,7 +567,7 @@
    "t": "RESERVE",
    "amt": 960000,
    "ref": "RSV-1051",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2025-04-28 16:05",
@@ -576,7 +576,7 @@
    "t": "CONSUME",
    "amt": 948200,
    "ref": "RSV-1051",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2025-04-28 16:05",
@@ -585,7 +585,7 @@
    "t": "RELEASE",
    "amt": 11800,
    "ref": "RSV-1051",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2025-06-11 10:20",
@@ -594,7 +594,7 @@
    "t": "RESERVE",
    "amt": 610000,
    "ref": "RSV-1077",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2025-06-28 16:05",
@@ -603,7 +603,7 @@
    "t": "CONSUME",
    "amt": 598000,
    "ref": "RSV-1077",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2025-06-28 16:05",
@@ -612,7 +612,7 @@
    "t": "RELEASE",
    "amt": 12000,
    "ref": "RSV-1077",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2025-07-08 10:20",
@@ -621,7 +621,7 @@
    "t": "RESERVE",
    "amt": 390000,
    "ref": "RSV-1090",
-   "by": "Travel Request"
+   "by": "TravelApp"
   },
   {
    "at": "2025-07-28 16:05",
@@ -630,7 +630,7 @@
    "t": "CONSUME",
    "amt": 371400,
    "ref": "RSV-1090",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2025-07-28 16:05",
@@ -639,7 +639,7 @@
    "t": "RELEASE",
    "amt": 18600,
    "ref": "RSV-1090",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2025-08-01 10:20",
@@ -648,7 +648,7 @@
    "t": "RESERVE",
    "amt": 1420000,
    "ref": "RSV-1102",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2025-08-28 16:05",
@@ -657,7 +657,7 @@
    "t": "CONSUME",
    "amt": 1420000,
    "ref": "RSV-1102",
-   "by": "ERP Adapter"
+   "by": "Peak"
   },
   {
    "at": "2026-03-12 10:20",
@@ -666,7 +666,7 @@
    "t": "RESERVE",
    "amt": 180000,
    "ref": "RSV-2011",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-03-28 16:05",
@@ -675,7 +675,7 @@
    "t": "CONSUME",
    "amt": 172000,
    "ref": "RSV-2011",
-   "by": "ERP Adapter"
+   "by": "Peak"
   },
   {
    "at": "2026-03-28 16:05",
@@ -684,7 +684,7 @@
    "t": "RELEASE",
    "amt": 8000,
    "ref": "RSV-2011",
-   "by": "ERP Adapter"
+   "by": "Peak"
   },
   {
    "at": "2026-11-20 10:20",
@@ -693,7 +693,7 @@
    "t": "RESERVE",
    "amt": 60000,
    "ref": "RSV-2147",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-03-30 10:20",
@@ -702,7 +702,7 @@
    "t": "RESERVE",
    "amt": 900000,
    "ref": "RSV-2015",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-04-28 16:05",
@@ -711,7 +711,7 @@
    "t": "CONSUME",
    "amt": 880000,
    "ref": "RSV-2015",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-04-28 16:05",
@@ -720,7 +720,7 @@
    "t": "RELEASE",
    "amt": 20000,
    "ref": "RSV-2015",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-10-28 10:20",
@@ -729,7 +729,7 @@
    "t": "RESERVE",
    "amt": 200000,
    "ref": "RSV-2129",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-12-18 10:20",
@@ -738,7 +738,8 @@
    "t": "RESERVE",
    "amt": 120000,
    "ref": "RSV-2160",
-   "by": "Purchase Request"
+   "by": "ProcureApp",
+   "note": "Extra storage"
   },
   {
    "at": "2026-05-06 10:20",
@@ -747,7 +748,7 @@
    "t": "RESERVE",
    "amt": 640000,
    "ref": "RSV-2032",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-05-28 16:05",
@@ -756,7 +757,7 @@
    "t": "CONSUME",
    "amt": 640000,
    "ref": "RSV-2032",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-12-02 10:20",
@@ -765,7 +766,7 @@
    "t": "RESERVE",
    "amt": 70000,
    "ref": "RSV-2151",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-05-19 10:20",
@@ -774,7 +775,7 @@
    "t": "RESERVE",
    "amt": 420000,
    "ref": "RSV-2040",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-05-28 16:05",
@@ -783,7 +784,7 @@
    "t": "CONSUME",
    "amt": 405500,
    "ref": "RSV-2040",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-05-28 16:05",
@@ -792,7 +793,7 @@
    "t": "RELEASE",
    "amt": 14500,
    "ref": "RSV-2040",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-08-14 10:20",
@@ -801,7 +802,7 @@
    "t": "RESERVE",
    "amt": 350000,
    "ref": "RSV-2098",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-08-28 16:05",
@@ -810,7 +811,7 @@
    "t": "CONSUME",
    "amt": 347000,
    "ref": "RSV-2098",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-08-28 16:05",
@@ -819,7 +820,7 @@
    "t": "RELEASE",
    "amt": 3000,
    "ref": "RSV-2098",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-11-17 10:20",
@@ -828,7 +829,7 @@
    "t": "RESERVE",
    "amt": 40000,
    "ref": "RSV-2144",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-08-15 10:20",
@@ -837,7 +838,7 @@
    "t": "RESERVE",
    "amt": 90000,
    "ref": "RSV-2101",
-   "by": "Travel Request"
+   "by": "TravelApp"
   },
   {
    "at": "2026-08-28 16:05",
@@ -846,7 +847,7 @@
    "t": "CONSUME",
    "amt": 86300,
    "ref": "RSV-2101",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-08-28 16:05",
@@ -855,7 +856,7 @@
    "t": "RELEASE",
    "amt": 3700,
    "ref": "RSV-2101",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-06-22 10:20",
@@ -864,7 +865,7 @@
    "t": "RESERVE",
    "amt": 620000,
    "ref": "RSV-2063",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-06-28 16:05",
@@ -873,7 +874,7 @@
    "t": "CONSUME",
    "amt": 601000,
    "ref": "RSV-2063",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-06-28 16:05",
@@ -882,7 +883,7 @@
    "t": "RELEASE",
    "amt": 19000,
    "ref": "RSV-2063",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-11-04 10:20",
@@ -891,7 +892,7 @@
    "t": "RESERVE",
    "amt": 150000,
    "ref": "RSV-2136",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-04-08 10:20",
@@ -900,7 +901,7 @@
    "t": "RESERVE",
    "amt": 260000,
    "ref": "RSV-2021",
-   "by": "Travel Request"
+   "by": "TravelApp"
   },
   {
    "at": "2026-04-28 16:05",
@@ -909,7 +910,7 @@
    "t": "CONSUME",
    "amt": 248600,
    "ref": "RSV-2021",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-04-28 16:05",
@@ -918,7 +919,7 @@
    "t": "RELEASE",
    "amt": 11400,
    "ref": "RSV-2021",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-11-09 10:20",
@@ -927,7 +928,7 @@
    "t": "RESERVE",
    "amt": 85000,
    "ref": "RSV-2139",
-   "by": "Travel Request"
+   "by": "TravelApp"
   },
   {
    "at": "2026-02-17 10:20",
@@ -936,7 +937,7 @@
    "t": "RESERVE",
    "amt": 1300000,
    "ref": "RSV-2007",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-02-28 16:05",
@@ -945,7 +946,7 @@
    "t": "CONSUME",
    "amt": 1284000,
    "ref": "RSV-2007",
-   "by": "ERP Adapter"
+   "by": "Peak"
   },
   {
    "at": "2026-02-28 16:05",
@@ -954,7 +955,7 @@
    "t": "RELEASE",
    "amt": 16000,
    "ref": "RSV-2007",
-   "by": "ERP Adapter"
+   "by": "Peak"
   },
   {
    "at": "2026-11-12 10:20",
@@ -963,7 +964,7 @@
    "t": "RESERVE",
    "amt": 210000,
    "ref": "RSV-2141",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-07-06 10:20",
@@ -972,7 +973,7 @@
    "t": "RESERVE",
    "amt": 180000,
    "ref": "RSV-2071",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-07-28 16:05",
@@ -981,7 +982,7 @@
    "t": "CONSUME",
    "amt": 176000,
    "ref": "RSV-2071",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-07-28 16:05",
@@ -990,7 +991,7 @@
    "t": "RELEASE",
    "amt": 4000,
    "ref": "RSV-2071",
-   "by": "ERP Adapter"
+   "by": "D365BC"
   },
   {
    "at": "2026-11-24 10:20",
@@ -999,7 +1000,7 @@
    "t": "RESERVE",
    "amt": 30000,
    "ref": "RSV-2148",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-12-04 10:20",
@@ -1008,7 +1009,7 @@
    "t": "RESERVE",
    "amt": 220000,
    "ref": "RSV-2153",
-   "by": "Travel Request"
+   "by": "TravelApp"
   },
   {
    "at": "2026-12-11 10:20",
@@ -1017,7 +1018,7 @@
    "t": "RESERVE",
    "amt": 130000,
    "ref": "RSV-2156",
-   "by": "Travel Request"
+   "by": "TravelApp"
   },
   {
    "at": "2026-12-21 10:20",
@@ -1026,7 +1027,7 @@
    "t": "RESERVE",
    "amt": 150000,
    "ref": "RSV-2163",
-   "by": "Travel Request"
+   "by": "TravelApp"
   },
   {
    "at": "2026-12-14 10:20",
@@ -1035,7 +1036,7 @@
    "t": "RESERVE",
    "amt": 240000,
    "ref": "RSV-2158",
-   "by": "Purchase Request"
+   "by": "ProcureApp"
   },
   {
    "at": "2026-09-03 11:00",
@@ -1093,10 +1094,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2025-04-02",
-   "sys": "Purchase Request",
-   "ref": "PR-25-0112",
+   "sys": "ProcureApp",
+   "ref": "pr_25_0112",
    "by": "Onanong Prommas",
-   "act": 255000
+   "act": 255000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-1051",
@@ -1107,10 +1109,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2025-04-20",
-   "sys": "Purchase Request",
-   "ref": "PR-25-0140",
+   "sys": "ProcureApp",
+   "ref": "pr_25_0140",
    "by": "Teerapat Sukjai",
-   "act": 948200
+   "act": 948200,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-1077",
@@ -1121,10 +1124,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2025-06-11",
-   "sys": "Purchase Request",
-   "ref": "PR-25-0201",
+   "sys": "ProcureApp",
+   "ref": "pr_25_0201",
    "by": "Manassawee Thongdee",
-   "act": 598000
+   "act": 598000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-1090",
@@ -1135,10 +1139,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2025-07-08",
-   "sys": "Travel Request",
-   "ref": "TR-25-0077",
+   "sys": "TravelApp",
+   "ref": "tr_25_0077",
    "by": "Manassawee Thongdee",
-   "act": 371400
+   "act": 371400,
+   "type": "Travel Request"
   },
   {
    "id": "RSV-1102",
@@ -1149,10 +1154,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2025-08-01",
-   "sys": "Purchase Request",
-   "ref": "PR-25-0260",
+   "sys": "ProcureApp",
+   "ref": "pr_25_0260",
    "by": "Kitti Saengthong",
-   "act": 1420000
+   "act": 1420000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2011",
@@ -1163,10 +1169,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-03-12",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0088",
+   "sys": "ProcureApp",
+   "ref": "pr_26_0088",
    "by": "Onanong Prommas",
-   "act": 172000
+   "act": 172000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2147",
@@ -1177,9 +1184,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-11-20",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0391",
-   "by": "Onanong Prommas"
+   "sys": "ProcureApp",
+   "ref": "pr_26_0391",
+   "by": "Onanong Prommas",
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2015",
@@ -1190,10 +1198,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-03-30",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0102",
+   "sys": "ProcureApp",
+   "ref": "pr_26_0102",
    "by": "Teerapat Sukjai",
-   "act": 880000
+   "act": 880000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2129",
@@ -1204,9 +1213,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-10-28",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0350",
-   "by": "Teerapat Sukjai"
+   "sys": "ProcureApp",
+   "ref": "pr_26_0350",
+   "by": "Teerapat Sukjai",
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2160",
@@ -1217,9 +1227,11 @@
    "over": 60000,
    "st": "PENDING_APPROVAL",
    "at": "2026-12-18",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0422",
-   "by": "Teerapat Sukjai"
+   "sys": "ProcureApp",
+   "ref": "pr_26_0422",
+   "by": "Teerapat Sukjai",
+   "type": "Purchase Request",
+   "note": "Extra storage"
   },
   {
    "id": "RSV-2032",
@@ -1230,10 +1242,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-05-06",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0151",
+   "sys": "ProcureApp",
+   "ref": "pr_26_0151",
    "by": "Teerapat Sukjai",
-   "act": 640000
+   "act": 640000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2151",
@@ -1244,10 +1257,11 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-12-02",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0402",
+   "sys": "ProcureApp",
+   "ref": "pr_26_0402",
    "by": "Teerapat Sukjai",
-   "fx": "from USD 2,000"
+   "fx": "from USD 2,000",
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2040",
@@ -1258,10 +1272,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-05-19",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0163",
+   "sys": "ProcureApp",
+   "ref": "pr_26_0163",
    "by": "Manassawee Thongdee",
-   "act": 405500
+   "act": 405500,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2098",
@@ -1272,10 +1287,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-08-14",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0270",
+   "sys": "ProcureApp",
+   "ref": "pr_26_0270",
    "by": "Manassawee Thongdee",
-   "act": 347000
+   "act": 347000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2144",
@@ -1286,9 +1302,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-11-17",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0384",
-   "by": "Manassawee Thongdee"
+   "sys": "ProcureApp",
+   "ref": "pr_26_0384",
+   "by": "Manassawee Thongdee",
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2101",
@@ -1299,10 +1316,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-08-15",
-   "sys": "Travel Request",
-   "ref": "TR-26-0093",
+   "sys": "TravelApp",
+   "ref": "tr_26_0093",
    "by": "Pakorn Wattanakul",
-   "act": 86300
+   "act": 86300,
+   "type": "Travel Request"
   },
   {
    "id": "RSV-2063",
@@ -1313,10 +1331,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-06-22",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0198",
+   "sys": "ProcureApp",
+   "ref": "pr_26_0198",
    "by": "Pakorn Wattanakul",
-   "act": 601000
+   "act": 601000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2136",
@@ -1327,9 +1346,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-11-04",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0366",
-   "by": "Pakorn Wattanakul"
+   "sys": "ProcureApp",
+   "ref": "pr_26_0366",
+   "by": "Pakorn Wattanakul",
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2021",
@@ -1340,10 +1360,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-04-08",
-   "sys": "Travel Request",
-   "ref": "TR-26-0041",
+   "sys": "TravelApp",
+   "ref": "tr_26_0041",
    "by": "Manassawee Thongdee",
-   "act": 248600
+   "act": 248600,
+   "type": "Travel Request"
   },
   {
    "id": "RSV-2139",
@@ -1354,9 +1375,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-11-09",
-   "sys": "Travel Request",
-   "ref": "TR-26-0128",
-   "by": "Manassawee Thongdee"
+   "sys": "TravelApp",
+   "ref": "tr_26_0128",
+   "by": "Manassawee Thongdee",
+   "type": "Travel Request"
   },
   {
    "id": "RSV-2007",
@@ -1367,10 +1389,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-02-17",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0059",
+   "sys": "ProcureApp",
+   "ref": "pr_26_0059",
    "by": "Kitti Saengthong",
-   "act": 1284000
+   "act": 1284000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2141",
@@ -1381,9 +1404,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-11-12",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0377",
-   "by": "Kitti Saengthong"
+   "sys": "ProcureApp",
+   "ref": "pr_26_0377",
+   "by": "Kitti Saengthong",
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2071",
@@ -1394,10 +1418,11 @@
    "over": 0,
    "st": "SETTLED",
    "at": "2026-07-06",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0221",
+   "sys": "ProcureApp",
+   "ref": "pr_26_0221",
    "by": "Nattaya Boonmee",
-   "act": 176000
+   "act": 176000,
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2148",
@@ -1408,9 +1433,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-11-24",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0395",
-   "by": "Nattaya Boonmee"
+   "sys": "ProcureApp",
+   "ref": "pr_26_0395",
+   "by": "Nattaya Boonmee",
+   "type": "Purchase Request"
   },
   {
    "id": "RSV-2153",
@@ -1421,9 +1447,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-12-04",
-   "sys": "Travel Request",
-   "ref": "TR-26-0135",
-   "by": "Manassawee Thongdee"
+   "sys": "TravelApp",
+   "ref": "tr_26_0135",
+   "by": "Manassawee Thongdee",
+   "type": "Travel Request"
   },
   {
    "id": "RSV-2156",
@@ -1434,9 +1461,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-12-11",
-   "sys": "Travel Request",
-   "ref": "TR-26-0139",
-   "by": "Manassawee Thongdee"
+   "sys": "TravelApp",
+   "ref": "tr_26_0139",
+   "by": "Manassawee Thongdee",
+   "type": "Travel Request"
   },
   {
    "id": "RSV-2163",
@@ -1447,9 +1475,10 @@
    "over": 50000,
    "st": "PENDING_APPROVAL",
    "at": "2026-12-21",
-   "sys": "Travel Request",
-   "ref": "TR-26-0144",
-   "by": "Manassawee Thongdee"
+   "sys": "TravelApp",
+   "ref": "tr_26_0144",
+   "by": "Manassawee Thongdee",
+   "type": "Travel Request"
   },
   {
    "id": "RSV-2158",
@@ -1460,9 +1489,10 @@
    "over": 0,
    "st": "HELD",
    "at": "2026-12-14",
-   "sys": "Purchase Request",
-   "ref": "PR-26-0415",
-   "by": "Pakorn Wattanakul"
+   "sys": "ProcureApp",
+   "ref": "pr_26_0415",
+   "by": "Pakorn Wattanakul",
+   "type": "Purchase Request"
   }
  ],
  "transfers": [
