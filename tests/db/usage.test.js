@@ -146,8 +146,7 @@ test('an approval never covers more than the approver saw', async () => {
 
 test('finished reservations, bad amounts and other people are refused', async () => {
   const { id } = await reserve();
-  for (const p_amount of [0, -1, 1.001, null])
-    await refused('update_reservation', { ...acc, p_reservation: id, p_amount }, 'INVALID');
+  for (const p_amount of [0, -1, 1.001, null]) await refused('update_reservation', { ...acc, p_reservation: id, p_amount }, 'INVALID');
   await refused('update_reservation', { p_actor: 'owner', p_reservation: 'RSV-2129', p_amount: 1 }, 'FORBIDDEN');
   await refused('update_reservation', { p_actor: 'viewer', p_reservation: id, p_amount: 1 }, 'FORBIDDEN');
   await t.rpc('release_reservation', { ...acc, p_reservation: id });

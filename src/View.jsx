@@ -586,7 +586,10 @@ export default function View({ v }) {
                             <td>
                               <span className={`c ${r.cls}`}>{r.t}</span>
                             </td>
-                            <td className="m">{r.ref}</td>
+                            <td>
+                              <span className="m">{r.ref}</span>
+                              {r.note ? <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.note}</div> : null}
+                            </td>
                             <td>{r.by}</td>
                             <td className="n" style={{ fontWeight: '600', color: r.ac }}>
                               {r.amt}
@@ -639,8 +642,10 @@ export default function View({ v }) {
                               {r.id}
                             </th>
                             <td>
+                              {r.type ? <div>{r.type}</div> : null}
                               {r.sys}
                               <div className="m">{r.ref}</div>
+                              {r.memo ? <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.memo}</div> : null}
                             </td>
                             <td>{r.by}</td>
                             <td>{r.at}</td>
@@ -2097,7 +2102,13 @@ export default function View({ v }) {
                 <label htmlFor="hq" style={{ fontSize: '13px' }}>
                   Search
                 </label>
-                <input id="hq" className="f" placeholder="Budget, reference, person or G/L account" value={v.hi.q} onChange={v.hi.setQ} />
+                <input
+                  id="hq"
+                  className="f"
+                  placeholder="Budget, provider ID, person, note or G/L account"
+                  value={v.hi.q}
+                  onChange={v.hi.setQ}
+                />
               </div>
               <div style={{ flex: '0 1 140px' }}>
                 <label htmlFor="hco" style={{ fontSize: '13px' }}>
@@ -2138,6 +2149,36 @@ export default function View({ v }) {
                   ))}
                 </select>
               </div>
+              {v.hi.isTr ? null : (
+                <>
+                  <div style={{ flex: '0 1 160px' }}>
+                    <label htmlFor="hp" style={{ fontSize: '13px' }}>
+                      Provider
+                    </label>
+                    <select id="hp" className="f" value={v.hi.p} onChange={v.hi.setP}>
+                      <option value="">All</option>
+                      {v.hi.ps.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div style={{ flex: '0 1 160px' }}>
+                    <label htmlFor="hty" style={{ fontSize: '13px' }}>
+                      Type
+                    </label>
+                    <select id="hty" className="f" value={v.hi.ty} onChange={v.hi.setTy}>
+                      <option value="">All</option>
+                      {v.hi.tys.map((o) => (
+                        <option key={o} value={o}>
+                          {o}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
               <div style={{ flex: '0 1 150px' }}>
                 <label htmlFor="hf" style={{ fontSize: '13px' }}>
                   From
@@ -2168,6 +2209,74 @@ export default function View({ v }) {
             </div>
             {v.hi.isUse ? (
               <div style={{ overflowX: 'auto' }}>
+                <table className="t" style={{ minWidth: '1080px' }}>
+                  <thead>
+                    <tr>
+                      <th scope="col" style={{ width: '10%' }}>
+                        Requested on
+                      </th>
+                      <th scope="col" style={{ width: '24%' }}>
+                        Request
+                      </th>
+                      <th scope="col" style={{ width: '16%' }}>
+                        Budget
+                      </th>
+                      <th scope="col" style={{ width: '5%' }}>
+                        Year
+                      </th>
+                      <th scope="col" style={{ width: '14%' }}>
+                        Requester
+                      </th>
+                      <th scope="col" className="n" style={{ width: '9%' }}>
+                        Requested
+                      </th>
+                      <th scope="col" className="n" style={{ width: '9%' }}>
+                        Held
+                      </th>
+                      <th scope="col" className="n" style={{ width: '9%' }}>
+                        Actual
+                      </th>
+                      <th scope="col" style={{ width: '14%' }}>
+                        Status
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {v.hi.use.map((r, i) => (
+                      <React.Fragment key={i}>
+                        <tr>
+                          <td className="m">{r.at}</td>
+                          <td>
+                            <button className="l" onClick={r.pick} aria-label={`Show the log of ${r.id}`} style={{ padding: '0' }}>
+                              {r.id}
+                            </button>
+                            <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.doc}</div>
+                            {r.note ? <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.note}</div> : null}
+                          </td>
+                          <th scope="row">
+                            <button className="l" onClick={r.open} style={{ padding: '0' }}>
+                              {r.name}
+                            </button>
+                            <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.co}</div>
+                          </th>
+                          <td>{r.y}</td>
+                          <td>{r.who}</td>
+                          <td className="n">{r.amt}</td>
+                          <td className="n">{r.held}</td>
+                          <td className="n">{r.act}</td>
+                          <td>
+                            <span className={`c ${r.cls}`}>{r.st}</span>
+                            {r.over ? <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.over}</div> : null}
+                          </td>
+                        </tr>
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+            {v.hi.isLog ? (
+              <div style={{ overflowX: 'auto' }}>
                 <table className="t" style={{ minWidth: '1020px' }}>
                   <thead>
                     <tr>
@@ -2195,7 +2304,7 @@ export default function View({ v }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {v.hi.use.map((r, i) => (
+                    {v.hi.log.map((r, i) => (
                       <React.Fragment key={i}>
                         <tr>
                           <td className="m">{r.at}</td>
@@ -2213,7 +2322,8 @@ export default function View({ v }) {
                             <button className="l" onClick={r.pick} aria-label={`Show all events of ${r.id}`} style={{ padding: '0' }}>
                               {r.id}
                             </button>
-                            <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.ref}</div>
+                            <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.doc}</div>
+                            {r.note ? <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.note}</div> : null}
                           </td>
                           <td>
                             {r.who}
@@ -3563,6 +3673,12 @@ export default function View({ v }) {
               <span>{v.dr.by}</span>
               <span style={{ color: '#44515B' }}>Reference</span>
               <span>{v.dr.ref}</span>
+              {v.dr.memo ? (
+                <>
+                  <span style={{ color: '#44515B' }}>Note</span>
+                  <span>{v.dr.memo}</span>
+                </>
+              ) : null}
               <span style={{ color: '#44515B' }}>Sent to</span>
               <span>Approver role (amount matrix is mocked)</span>
             </div>

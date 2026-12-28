@@ -48,6 +48,8 @@ const glName = (k) => {
   const g = gla(k);
   return g.src + ' ' + g.code + ' ' + g.name;
 };
+// Where a reservation comes from. Rows from before the types existed have none.
+const docOf = (r) => [r.type, r.sys, r.ref].filter(Boolean).join(' · ');
 const ME = { accounting: 'Natcha Srisuk', owner: PEOPLE[0], approver: 'Wipa Chanpen', viewer: 'Auditor' };
 const MGRS = {
   'manager-mkt': { name: 'Siriporn Chaiwat', dept: 'MKT', cos: [CA, CB], title: 'Marketing Manager' },
@@ -562,7 +564,11 @@ export default class BudgetApp extends React.Component {
             name: nm(e.b),
             co: coOf(e.b),
             id: e.ref,
-            ref: r ? r.sys + ' ' + r.ref : '',
+            doc: r ? docOf(r) : '',
+            type: r?.type || '',
+            prov: r?.sys || '',
+            pid: r?.ref || '',
+            note: e.note || '',
             by: r ? r.by : e.by,
             via: r ? e.by : '',
             amt: EFF[e.t] ? signed(EFF[e.t] * e.amt) : fmt(e.amt),
@@ -690,6 +696,7 @@ export default class BudgetApp extends React.Component {
         t: e.t,
         cls: LTC[e.t],
         ref: e.ref,
+        note: e.note || '',
         by: e.by,
         amt: EFF[e.t] ? signed(EFF[e.t] * e.amt) : fmt(e.amt),
         ac: chg(EFF[e.t] * e.amt),
@@ -704,6 +711,8 @@ export default class BudgetApp extends React.Component {
       .map((r) => ({
         id: r.id,
         by: r.by,
+        type: r.type || '',
+        memo: r.note || '',
         sys: r.sys,
         ref: r.ref,
         at: r.at,
@@ -914,7 +923,8 @@ export default class BudgetApp extends React.Component {
           cls: 'amber',
           title: byId(o.b).name,
           sub: coOf(o.b) + ' · ' + o.y,
-          ref: o.sys + ' ' + o.ref + ' (' + o.id + ')',
+          ref: docOf(o) + ' (' + o.id + ')',
+          memo: o.note || '',
           lines: [
             L('Amount ± transfers', fmt(s.al)),
             L('Available now', fmt(s.av), 400, avc(s.av)),
@@ -935,7 +945,7 @@ export default class BudgetApp extends React.Component {
           ok: () =>
             decide(
               'approve_over_budget',
-              { p_reservation: o.id },
+              { p_reservation: o.id, p_expected: o.over },
               'Approved ' + fmt(o.over) + ' over-budget request',
               o.id + ' approved, full ' + fmt(o.amt) + ' held',
             ),
@@ -1178,24 +1188,27 @@ export default class BudgetApp extends React.Component {
       hco = S.hco || '',
       hf = S.hf || '',
       hto = S.hto || '',
+      isTr = hT === 'transfer',
+      hp = isTr ? '' : S.hp || '',
+      hty = isTr ? '' : S.hty || '',
       hn = S.hn || 15;
     const seen = (id) => !scoped || owns(byId(id)),
       inDates = (d) => (!hf || d.slice(0, 10) >= hf) && (!hto || d.slice(0, 10) <= hto),
       hit = (...a) => !hq || a.join(' ').toLowerCase().includes(hq);
     const EV = { RESERVE: 'Reserved', CONSUME: 'Used', RELEASE: 'Released' };
-    const hUse = S.ledger
+    // Who asked for how much, as it is now: one row for each request.
+    const ofSource = (r) =>
+      seen(r.b) && (!hco || coOf(r.b) === hco) && (!hy || String(r.y) === hy) && (!hp || r.sys === hp) && (!hty || r.type === hty);
+    const texts = (r) => [r.id, r.sys, r.ref, r.type, r.by, nm(r.b), coOf(r.b), glName(byId(r.b).gl)];
+    const hUse = S.resv
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => ofSource(r) && (!he || r.st === he) && inDates(r.at) && hit(...texts(r), r.note))
+      .sort((a, b) => b.r.at.localeCompare(a.r.at) || b.i - a.i)
+      .map((x) => x.r);
+    // Everything that was done to them: one row for each ledger entry.
+    const hLog = S.ledger
       .map((e, i) => ({ e, i, r: S.resv.find((x) => x.id === e.ref) }))
-      .filter(
-        ({ e, r }) =>
-          r &&
-          EV[e.t] &&
-          seen(e.b) &&
-          (!hco || coOf(e.b) === hco) &&
-          (!hy || String(e.y) === hy) &&
-          (!he || e.t === he) &&
-          inDates(e.at) &&
-          hit(e.ref, r.sys, r.ref, r.by, e.by, nm(e.b), coOf(e.b), glName(byId(e.b).gl)),
-      )
+      .filter(({ e, r }) => r && EV[e.t] && ofSource(r) && (!he || e.t === he) && inDates(e.at) && hit(...texts(r), e.by, e.note))
       .sort((a, b) => (a.e.at === b.e.at ? b.i - a.i : a.e.at < b.e.at ? 1 : -1));
     const hTr = [
       ...S.transfers,
@@ -1213,14 +1226,18 @@ export default class BudgetApp extends React.Component {
           hit(t.id, nm(t.from), coOf(t.from), nm(t.to), coOf(t.to), t.reason, t.by, t.dBy),
       )
       .sort((a, b) => b.at.slice(0, 10).localeCompare(a.at.slice(0, 10)) || b.id.localeCompare(a.id));
-    const hSum = (t) => fmt(hUse.reduce((a, x) => a + (x.e.t === t ? x.e.amt : 0), 0)),
-      hLen = hT === 'use' ? hUse.length : hTr.length;
+    const hSum = (t) => fmt(hLog.reduce((a, x) => a + (x.e.t === t ? x.e.amt : 0), 0)),
+      uSum = (f) => fmt(hUse.reduce((a, r) => a + f(r), 0)),
+      open = (r) => r.st === 'HELD' || r.st === 'PENDING_APPROVAL',
+      hLen = (isTr ? hTr : hT === 'log' ? hLog : hUse).length;
     const evh = (k) => (e) => set({ [k]: e.target.value, hn: 15 });
     const hi = {
       isUse: hT === 'use',
-      isTr: hT === 'transfer',
+      isLog: hT === 'log',
+      isTr,
       tabs: [
         ['use', 'Use'],
+        ['log', 'Log'],
         ['transfer', 'Transfer'],
       ].map(([k, label]) => ({
         label,
@@ -1241,35 +1258,70 @@ export default class BudgetApp extends React.Component {
       setTo: evh('hto'),
       co: hco,
       setCo: evh('hco'),
-      filtered: !!(hq || hco || hy || he || hf || hto),
-      clear: () => set({ hq: '', hco: '', hy: '', he: '', hf: '', hto: '', hn: 15 }),
-      evs: (hT === 'use'
+      p: hp,
+      setP: evh('hp'),
+      ps: [...new Set(S.resv.map((r) => r.sys))].sort(),
+      ty: hty,
+      setTy: evh('hty'),
+      tys: [...new Set(S.resv.map((r) => r.type).filter(Boolean))].sort(),
+      filtered: !!(hq || hp || hty || hco || hy || he || hf || hto),
+      clear: () => set({ hq: '', hco: '', hy: '', he: '', hf: '', hto: '', hp: '', hty: '', hn: 15 }),
+      evs: (hT === 'log'
         ? Object.keys(EV).map((k) => [k, EV[k]])
-        : [
-            ['PENDING_APPROVAL', 'Pending approval'],
-            ['APPROVED', 'Approved'],
-            ['REJECTED', 'Rejected'],
-            ['SPLIT', 'Split'],
-          ]
+        : hT === 'use'
+          ? ['HELD', 'PENDING_APPROVAL', 'SETTLED', 'RELEASED'].map((k) => [k, k])
+          : [
+              ['PENDING_APPROVAL', 'Pending approval'],
+              ['APPROVED', 'Approved'],
+              ['REJECTED', 'Rejected'],
+              ['SPLIT', 'Split'],
+            ]
       ).map(([v, t]) => ({ v, t })),
-      evLabel: hT === 'use' ? 'Event' : 'Status',
+      evLabel: hT === 'log' ? 'Event' : 'Status',
       sums:
         hT === 'use'
           ? [
-              ['Reserved', hSum('RESERVE')],
-              ['Used', hSum('CONSUME')],
-              ['Released', hSum('RELEASE')],
+              ['Held now', uSum((r) => (open(r) ? r.held : 0))],
+              ['Pending approval', uSum((r) => r.over)],
+              ['Actual', uSum((r) => r.act || 0)],
             ].map(([k, v]) => ({ k, v }))
-          : [
-              ['Approved', 'APPROVED'],
-              ['Pending approval', 'PENDING_APPROVAL'],
-              ['Rejected', 'REJECTED'],
-              ['Split', 'SPLIT'],
-            ].map(([k, st]) => ({ k, v: fmt(hTr.filter((t) => t.st === st).reduce((a, t) => a + t.amt, 0)) })),
+          : hT === 'log'
+            ? [
+                ['Reserved', hSum('RESERVE')],
+                ['Used', hSum('CONSUME')],
+                ['Released', hSum('RELEASE')],
+              ].map(([k, v]) => ({ k, v }))
+            : [
+                ['Approved', 'APPROVED'],
+                ['Pending approval', 'PENDING_APPROVAL'],
+                ['Rejected', 'REJECTED'],
+                ['Split', 'SPLIT'],
+              ].map(([k, st]) => ({ k, v: fmt(hTr.filter((t) => t.st === st).reduce((a, t) => a + t.amt, 0)) })),
       use:
         hT !== 'use'
           ? []
-          : hUse.slice(0, hn).map(({ e, r }) => ({
+          : hUse.slice(0, hn).map((r) => ({
+              at: r.at,
+              id: r.id,
+              doc: docOf(r),
+              note: r.note || '',
+              name: nm(r.b),
+              co: coOf(r.b),
+              y: String(r.y),
+              who: r.by,
+              amt: fmt(r.amt),
+              held: open(r) ? fmt(r.held) : '–',
+              over: r.over ? fmt(r.over) + ' pending' : '',
+              act: r.act != null ? fmt(r.act) : '–',
+              st: r.st,
+              cls: STC[r.st],
+              open: () => go('detail', { bid: r.b, y: r.y, tab: 'reservations' }),
+              pick: () => set({ hTab: 'log', hq: r.id, he: '', hf: '', hto: '', hn: 15 }),
+            })),
+      log:
+        hT !== 'log'
+          ? []
+          : hLog.slice(0, hn).map(({ e, r }) => ({
               at: e.at,
               ev: EV[e.t],
               cls: LTC[e.t],
@@ -1277,7 +1329,8 @@ export default class BudgetApp extends React.Component {
               co: coOf(e.b),
               y: String(e.y),
               id: e.ref,
-              ref: r.sys + ' ' + r.ref,
+              doc: docOf(r),
+              note: e.note || '',
               who: r.by,
               by: e.by,
               amt: EFF[e.t] ? signed(EFF[e.t] * e.amt) : fmt(e.amt),

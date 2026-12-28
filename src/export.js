@@ -50,7 +50,7 @@ export function summarySheets(d) {
     {
       sheet: 'Log',
       stickyRowsCount: 1,
-      columns: cols(17, 16, 16, 28, 13, 14, 30, 24, 20, 16, 20, 14),
+      columns: cols(17, 16, 16, 28, 13, 14, 18, 14, 18, 24, 20, 32, 16, 20, 14),
       data: [
         head([
           'Date',
@@ -58,17 +58,22 @@ export function summarySheets(d) {
           'Budget ID',
           'Budget',
           'Company',
-          'Reference',
-          'Source document',
+          'Request ID',
+          'Type',
+          'Provider',
+          'Provider ID',
           'By',
           'Via',
+          'Note',
           'Amount',
           'Effect on available',
           'On this day',
         ]),
         ...d.log.map((e) => [
           time(e.at),
-          ...[e.ev, e.bid, e.name, e.co, e.id, e.ref, e.by, e.via].map((value) => (value ? { value, type: String } : null)),
+          ...[e.ev, e.bid, e.name, e.co, e.id, e.type, e.prov, e.pid, e.by, e.via, e.note].map((value) =>
+            value ? { value, type: String } : null,
+          ),
           money(e.amount),
           money(e.effect),
           e.hot ? 'Yes' : null,

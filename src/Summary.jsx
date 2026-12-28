@@ -203,7 +203,8 @@ export default function Summary({ s }) {
                     </th>
                     <td>
                       {r.id}
-                      <div style={small}>{r.ref}</div>
+                      <div style={small}>{r.doc}</div>
+                      {r.note ? <div style={small}>{r.note}</div> : null}
                     </td>
                     <td>
                       {r.by}

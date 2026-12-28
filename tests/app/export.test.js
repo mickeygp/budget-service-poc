@@ -54,7 +54,10 @@ const d = {
       name: '=1+1',
       co: 'Company A',
       id: 'RSV-1',
-      ref: 'PR-1',
+      type: 'Purchase Request',
+      prov: 'ProcureApp',
+      pid: 'pr_1',
+      note: '=1+1',
       by: 'A',
       via: '',
       amount: 20,
@@ -89,6 +92,25 @@ test('the export has numbers, text codes and clock times', async () => {
   expect(cells(budgets.data[2]).slice(2, 7)).toEqual(['Pool', 'Company A', null, null, null]);
   expect(budgets.data[2].at(-1)).toBeNull(); // no amount, no percentage
   expect(log.data[1][0].value.toISOString()).toBe('2026-08-28T16:05:00.000Z');
+  expect(cells(log.data[0])).toEqual([
+    'Date',
+    'Event',
+    'Budget ID',
+    'Budget',
+    'Company',
+    'Request ID',
+    'Type',
+    'Provider',
+    'Provider ID',
+    'By',
+    'Via',
+    'Note',
+    'Amount',
+    'Effect on available',
+    'On this day',
+  ]);
+  expect(cells(log.data[1]).slice(5, 9)).toEqual(['RSV-1', 'Purchase Request', 'ProcureApp', 'pr_1']);
+  expect(log.data[1][11]).toEqual({ value: '=1+1', type: String }); // never a formula
   expect(cells(log.data[1]).slice(-3)).toEqual([20, -20, 'Yes']);
   expect(Object.fromEntries(about.data.map(cells))).toMatchObject({ 'End of day': '2026-08-28', 'Total available': 50 });
   for (const s of [budgets, log]) for (const row of s.data) expect(row.length).toBe(s.columns.length);
