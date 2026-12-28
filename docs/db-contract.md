@@ -14,6 +14,7 @@ change the server sends back a new snapshot. Behaviour comes from `renderVals()`
 | `supabase/migrations/0004_planning.sql` | Planning functions |
 | `supabase/migrations/0005_department_from_owners.sql` | Removes the department and project attributes; managers follow the owners |
 | `supabase/migrations/0006_sample_reservation_dates.sql` | Sample data: RSV-2015 is settled after it is reserved |
+| `supabase/migrations/0007_pool_budgets.sql` | Pools: budgets without a G/L account, and splitting them |
 | `tests/db/helper.js` | `freshDb()`: in-memory Postgres with all migrations. Run with `bun run test`. |
 
 ## Rules for every function
@@ -37,11 +38,13 @@ Error codes: `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `NAME_TAKEN`, `LOCKED` (field 
 
 Owners are `[{t: 'person'|'department'|'company', n}]`, attributes `[{k, v}]`, a G/L account is `Company A|D365BC:10100`, a department is `MKT, Company A`.
 
+A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
+
 ## Core functions (0003)
 
 | Function | Role | Returns |
 |---|---|---|
-| `create_budget(p_actor, p_name, p_company, p_gl, p_owners jsonb, p_attrs jsonb, p_year int, p_amount numeric)` | accounting | `{id}` |
+| `create_budget(p_actor, p_name, p_company, p_gl, p_owners jsonb, p_attrs jsonb, p_year int, p_amount numeric, p_type)` | accounting | `{id}` |
 | `update_budget(p_actor, p_budget, p_name, p_company, p_gl, p_owners jsonb, p_attrs jsonb)` | accounting | `{id}` |
 | `set_budget_amount(p_actor, p_budget, p_year int, p_amount numeric, p_expected numeric, p_reason text)` | accounting | `{type, diff}` |
 | `set_budget_end(p_actor, p_budget, p_last int)`; null = continues | accounting | `{}` |
@@ -56,6 +59,7 @@ Owners are `[{t: 'person'|'department'|'company', n}]`, attributes `[{k, v}]`, a
 | `reject_transfer(p_actor, p_transfer, p_note)` | approver | `{id}` |
 | `set_year_status(p_actor, p_year int, p_status, p_ack boolean)` | accounting | `{year, status}` |
 
+- `create_budget`: `p_type` is `STANDARD` (default, also for null) or `POOL`. A pool needs an empty `p_gl`. The type never changes, and `reserve_budget` refuses a pool (`INVALID`).
 - `set_budget_amount`: `p_amount` is the new base amount (ALLOCATE + ADJUST, without transfers), 0 allowed. `p_expected` is the base the user saw; `STALE` if it changed.
 - `reserve_budget`: the requester must be an owner; the `owner` role may only act for itself. Same system + reference returns the first reservation with `duplicate: true` and reserves nothing.
 - `settle_reservation`: only `HELD`, year `OPEN` or `CLOSING`, actual above the held amount is refused (`INVALID`).

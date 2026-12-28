@@ -3,7 +3,7 @@
 export const FUNCTIONS = {
   get_snapshot: [],
   reset_sample_data: [],
-  create_budget: ['p_actor', 'p_name', 'p_company', 'p_gl', 'p_owners', 'p_attrs', 'p_year', 'p_amount'],
+  create_budget: ['p_actor', 'p_name', 'p_company', 'p_gl', 'p_owners', 'p_attrs', 'p_year', 'p_amount', 'p_type'],
   update_budget: ['p_actor', 'p_budget', 'p_name', 'p_company', 'p_gl', 'p_owners', 'p_attrs'],
   set_budget_amount: ['p_actor', 'p_budget', 'p_year', 'p_amount', 'p_expected', 'p_reason'],
   set_budget_end: ['p_actor', 'p_budget', 'p_last'],
