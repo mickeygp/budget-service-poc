@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { addDays, daysBetween, eventDays, replayRange, upTo } from '../../src/replay.js';
+import { addDays, daysBetween, eventDays, replayRange, upTo, windowOf } from '../../src/replay.js';
 import seed from '../db/fixtures/seed.json';
 
 const of = (y) => seed.ledger.filter((e) => e.y === y);
@@ -40,4 +40,16 @@ test('the sample data never has a negative balance on any day', () => {
           available = sum('ALLOCATE', 'ADJUST', 'TRANSFER_IN') - sum('TRANSFER_OUT') - reserved - sum('CONSUME');
         expect([b.name, day, reserved >= 0, available >= 0]).toEqual([b.name, day, true, true]);
       }
+});
+
+test('the window stays inside the range and always holds the selected day', () => {
+  const all = { start: '2026-01-01', end: '2026-12-28' };
+  expect(windowOf(all, 0, '', '2026-05-01')).toEqual(all);
+  expect(windowOf({ start: '2026-12-01', end: '2026-12-28' }, 30, '', '2026-12-05')).toEqual({ start: '2026-12-01', end: '2026-12-28' });
+  expect(windowOf(all, 7, '', '2026-12-28')).toEqual({ start: '2026-12-22', end: '2026-12-28' });
+  // Dragging inside the window does not move it.
+  expect(windowOf(all, 7, '2026-08-10', '2026-08-16')).toEqual({ start: '2026-08-10', end: '2026-08-16' });
+  // A day outside moves it.
+  expect(windowOf(all, 7, '2026-08-10', '2026-08-17')).toEqual({ start: '2026-08-14', end: '2026-08-20' });
+  expect(windowOf(all, 7, '2026-08-10', '2026-01-02').start).toBe('2026-01-01');
 });

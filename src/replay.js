@@ -23,3 +23,14 @@ export function replayRange(entries, year, status, now) {
 
 export const upTo = (entries, day) => entries.filter((e) => dayOf(e) <= day);
 export const eventDays = (entries) => [...new Set(entries.map(dayOf))].sort();
+
+// The part of start..end that the slider covers: len days (0 = everything) from the wanted first day.
+// The window always holds the selected day; when that day is outside, it moves there with the day in the middle.
+export function windowOf({ start, end }, len, from, day) {
+  if (!len || len > daysBetween(start, end)) return { start, end };
+  const last = addDays(end, 1 - len),
+    fit = (d) => max(start, min(d, last));
+  let a = fit(from || last);
+  if (day < a || day > addDays(a, len - 1)) a = fit(addDays(day, -Math.floor(len / 2)));
+  return { start: a, end: addDays(a, len - 1) };
+}

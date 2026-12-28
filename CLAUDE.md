@@ -200,6 +200,8 @@ Profile และตัวสลับ role อยู่มุมขวาบน
 - ยอดเป็นยอด ณ สิ้นวันตามเวลาไทย คำนวณจาก ledger ถึงวันนั้น
 - ชื่อ, owners, attributes, G/L account และสถานะปีงบเป็นค่าปัจจุบัน เพราะไม่มีประวัติ ส่วน pending แสดงเฉพาะวันสุดท้าย **[สมมติ]**
 - แสดงเฉพาะ budget ที่มีรายการในปีนั้น **[สมมติ]**
+- Timeline window (เลือก start และ end date เอง หรือ 90, 30, 7 วัน) ซูมเฉพาะ slider ยอด, log และ export ไม่เปลี่ยน
+- Export Excel ได้ยอดทุกงบของวันที่เลือก และ log ถึงวันนั้น ถ้าเลือก budget อยู่ log มีเฉพาะงบนั้น
 
 ## 8. Code ใน repo นี้
 
@@ -230,6 +232,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | `src/server/` | ต่อ database และ Server Action (`functions.js` คือรายชื่อ function ที่เรียกได้) |
 | `src/snapshot.js` | รวมข้อมูลใหม่จาก server กับ draft ที่กำลังพิมพ์ |
 | `src/replay.js` | ช่วงวันและการตัด ledger ตามวันของ Budget Summary |
+| `src/export.js` | สร้าง file Excel ของ Budget Summary |
 | `src/Summary.jsx`, `src/BudgetTable.jsx` | หน้า Budget Summary และตารางที่ใช้ร่วมกับ Budget list |
 | `src/BudgetApp.jsx` | state ของหน้าจอ, view model และการเช็กเบื้องต้นก่อนส่ง |
 | `src/View.jsx` | JSX ของทุกหน้า รับค่าและ handler ผ่าน prop `v` |

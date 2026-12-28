@@ -200,3 +200,11 @@ a:hover {
   border-radius: 50%;
   background: #1e4b7a;
 }
+/* On a small screen the timeline would cover the amounts it changes. */
+@media (min-width: 900px) and (min-height: 700px) {
+  .bs .tl {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+}

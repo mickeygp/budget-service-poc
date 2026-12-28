@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { callDatabase } from './server/actions.js';
-import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo } from './replay.js';
+import { downloadSummary } from './export.js';
+import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo, windowOf } from './replay.js';
 import { mergeSnapshot } from './snapshot.js';
 import View from './View.jsx';
 
@@ -466,35 +467,61 @@ export default class BudgetApp extends React.Component {
         led = sel ? all.filter((e) => e.b === sel.id) : all,
         until = upTo(all, day),
         days = eventDays(led),
-        n = daysBetween(start, end),
-        pick = (d) => () => set({ sd: d === end ? '' : d });
+        len = Number(S.sw || 0),
+        w = windowOf({ start, end }, len, S.ss, day), // what the slider covers
+        n = daysBetween(w.start, w.end),
+        pick = (d, from) => () => set({ sd: d === end ? '' : d, ss: from || w.start, sg: undefined });
+      // Moves the window by its own length and keeps the thumb where it is.
+      const move = (by) => {
+        const room = by < 0 ? -daysBetween(start, w.start) : daysBetween(w.end, end),
+          d = by < 0 ? Math.max(by, room) : Math.min(by, room);
+        return d ? pick(addDays(day, d), addDays(w.start, d)) : null;
+      };
       const prev = days.filter((d) => d < day).at(-1),
         next = days.find((d) => d > day),
         long = (d) =>
           new Date(d).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
-        at = (d) => (n ? daysBetween(start, d) / n : 1);
-      // Month labels, thinned out when the range is longer than a year.
-      const firsts = Array.from({ length: n + 1 }, (_, i) => addDays(start, i)).filter((d) => d.endsWith('-01')),
-        step = Math.ceil(firsts.length / 12);
-      const sRows = [];
-      tree(
-        yy,
-        // An approval that is still open has no history, so it shows only on the last day.
-        inY.map((b) => {
-          const s = this.bal(b.id, yy, until);
-          return { b, g: gla(b.gl), s: past ? { ...s, pend: 0 } : s };
-        }),
-        {
-          rows: sRows,
-          xk: 'sxp',
-          dflt: true,
-          leaf: (b) => ({
-            sel: b.id === sel?.id,
-            bg: b.id === sel?.id ? '#E2ECF6' : '#FFFFFF',
-            open: () => set({ sb: b.id === sel?.id ? '' : b.id }),
-          }),
+        at = (d) => (n ? daysBetween(w.start, d) / n : 1),
+        inW = (d) => d >= w.start && d <= w.end;
+      // The slider covers exactly a..b; the selected day moves to the nearest end when it falls outside.
+      const cover = (a, b) => {
+        const d = day < a ? a : day > b ? b : day;
+        set({ sw: a === start && b === end ? 0 : daysBetween(a, b) + 1, ss: a, sd: d === end ? '' : d, sg: undefined });
+      };
+      // S.sg is the date being typed. A date that is half typed or not allowed stays in its field and moves nothing.
+      const field = (k, value, min, max, apply) => ({
+        value: S.sg?.k === k ? S.sg.v : value,
+        min,
+        max,
+        disabled: min > max,
+        change: (e) => {
+          const v = e.target.value;
+          if (v >= min && v <= max) apply(v);
+          else set({ sg: { k, v, err: v ? 'Choose a date from ' + long(min) + ' to ' + long(max) : '' } });
         },
-      );
+        done: () => set({ sg: undefined }),
+      });
+      const dateErr = S.sg?.err || '';
+      // Labels are months, or days when the window is short; never more than about twelve.
+      const byDay = n <= 100,
+        labels = Array.from({ length: n + 1 }, (_, i) => addDays(w.start, i)).filter((d) => byDay || d.endsWith('-01')),
+        step = Math.ceil(labels.length / (byDay ? 8 : 12));
+      // An approval that is still open has no history, so it shows only on the last day.
+      const items = inY.map((b) => {
+        const s = this.bal(b.id, yy, until);
+        return { b, g: gla(b.gl), s: past ? { ...s, pend: 0 } : s };
+      });
+      const sRows = [];
+      tree(yy, items, {
+        rows: sRows,
+        xk: 'sxp',
+        dflt: true,
+        leaf: (b) => ({
+          sel: b.id === sel?.id,
+          bg: b.id === sel?.id ? '#E2ECF6' : '#FFFFFF',
+          open: () => set({ sb: b.id === sel?.id ? '' : b.id }),
+        }),
+      });
       const EVN = {
         ALLOCATE: 'Amount set',
         ADJUST: 'Amount changed',
@@ -512,6 +539,9 @@ export default class BudgetApp extends React.Component {
           return {
             at: e.at,
             hot: dayOf(e) === day,
+            bid: e.b,
+            amount: e.amt,
+            effect: EFF[e.t] * e.amt,
             ev: EVN[e.t],
             cls: LTC[e.t],
             name: nm(e.b),
@@ -519,7 +549,7 @@ export default class BudgetApp extends React.Component {
             id: e.ref,
             ref: r ? r.sys + ' ' + r.ref : '',
             by: r ? r.by : e.by,
-            via: r ? 'via ' + e.by : '',
+            via: r ? e.by : '',
             amt: EFF[e.t] ? signed(EFF[e.t] * e.amt) : fmt(e.amt),
             ac: chg(EFF[e.t] * e.amt),
           };
@@ -528,20 +558,27 @@ export default class BudgetApp extends React.Component {
       return {
         y: String(yy),
         yrs: yrs.map(String),
-        setY: (e) => set({ sy: e.target.value, sd: '' }),
+        setY: (e) => set({ sy: e.target.value, sd: '', ss: '', sg: undefined }),
         st: S.years[yy],
         cls: STC[S.years[yy]],
         n,
-        i: daysBetween(start, day),
-        slide: (e) => pick(addDays(start, Number(e.target.value)))(),
+        i: daysBetween(w.start, day),
+        slide: (e) => pick(addDays(w.start, Number(e.target.value)))(),
         day: long(day),
-        first: long(start),
-        last: long(end),
+        go: field('go', day, start, end, (d) => pick(d)()),
+        from: field('from', w.start, start, addDays(w.end, -1), (d) => cover(d, w.end)),
+        to: field('to', w.end, addDays(w.start, 1), end, (d) => cover(w.start, d)),
+        dateErr,
+        win: String(w.start > start || w.end < end ? len : 0),
+        custom: ![0, 90, 30, 7].includes(len) && (w.start > start || w.end < end) ? n + 1 + ' days' : '',
+        setWin: (e) => set({ sw: e.target.value, ss: addDays(day, -Math.floor(Number(e.target.value) / 2)) }),
+        earlier: move(-len),
+        later: move(len),
         isNow: day === now,
         past,
         hot: hot ? hot + (hot === 1 ? ' entry' : ' entries') + ' on this day' : 'No entries on this day',
-        marks: days.map((d) => ({ d, at: at(d), on: d === day })),
-        ticks: firsts
+        marks: days.filter(inW).map((d) => ({ d, at: at(d), on: d === day })),
+        ticks: labels
           .filter((_, i) => i % step === 0)
           .map((d) => ({
             d,
@@ -549,12 +586,44 @@ export default class BudgetApp extends React.Component {
             t: new Date(d).toLocaleDateString('en-GB', {
               timeZone: 'UTC',
               month: 'short',
-              ...(d.slice(5, 7) === '01' || n > 366 ? { year: '2-digit' } : {}),
+              ...(byDay ? { day: 'numeric' } : d.slice(5, 7) === '01' || n > 366 ? { year: '2-digit' } : {}),
             }),
           })),
         prev: prev && pick(prev),
         next: next && pick(next),
         toEnd: past ? pick(end) : null,
+        save: () =>
+          downloadSummary({
+            year: yy,
+            status: S.years[yy],
+            day,
+            now,
+            viewer: me,
+            only: sel ? sel.name + ', ' + sel.co : '',
+            past,
+            budgets: items
+              .slice()
+              .sort(
+                (a, b) =>
+                  a.b.co.localeCompare(b.b.co) ||
+                  a.g.src.localeCompare(b.g.src) ||
+                  a.g.code.localeCompare(b.g.code, 'en', { numeric: true }) ||
+                  a.b.name.localeCompare(b.b.name),
+              )
+              .map(({ b, g, s }) => ({
+                ...s,
+                id: b.id,
+                name: b.name,
+                co: b.co,
+                src: g.src,
+                code: g.code,
+                gl: g.name,
+                category: av(b, 'category'),
+                costType: av(b, 'costType'),
+                owners: b.owners.map((o) => o.n).join('; '),
+              })),
+            log,
+          }).catch(() => set({ toast: 'The Excel file could not be created. Try again.' })),
         rows: sRows,
         log,
         sel: sel ? sel.name + ', ' + sel.co : '',
