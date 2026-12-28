@@ -95,3 +95,72 @@ test('the note of a release that held nothing is kept', async () => {
 });
 
 test('a note has at most 500 characters', () => refused('reserve_budget', args({ p_note: 'x'.repeat(501) }), 'INVALID'));
+
+/* ---------- update ---------- */
+
+const CLOUD = 'RSV-2160'; // 120,000 held, 60,000 waiting for approval
+const update = (id, p_amount, o = {}) =>
+  t.rpc('update_reservation', { ...acc, p_reservation: id, p_amount, p_provider: 'ProcureApp', p_note: null, ...o });
+
+test('the new total holds or returns only the difference', async () => {
+  const { id } = await reserve({ p_amount: 100000 });
+  const steps = [
+    [140000, 140000, 0, 'HELD', 6400],
+    [200000, 146400, 53600, 'PENDING_APPROVAL', 0],
+    [160000, 146400, 13600, 'PENDING_APPROVAL', 0],
+    [120000, 120000, 0, 'HELD', 26400],
+    [120000, 120000, 0, 'HELD', 26400], // sent twice
+  ];
+  for (const [amount, held, over, st, available] of steps) {
+    expect(await update(id, amount)).toEqual({ id, held, over });
+    expect(await resv(id)).toMatchObject({ amt: amount, held, over, st });
+    expect((await t.bal(TRAVEL, 2026)).available).toBe(available);
+  }
+  expect((await entries(id)).map((e) => e.slice(0, 3))).toEqual([
+    ['RESERVE', 100000, 'ProcureApp'],
+    ['RESERVE', 40000, 'ProcureApp'],
+    ['RESERVE', 6400, 'ProcureApp'],
+    ['RELEASE', 26400, 'ProcureApp'],
+  ]);
+});
+
+test('a note alone changes no money', async () => {
+  const { id } = await reserve();
+  await update(id, 1000, { p_note: 'Added a file' });
+  expect((await resv(id)).note).toBe('Added a file');
+  expect((await entries(id)).length).toBe(1);
+});
+
+test('nothing waits any more: the transfer request is gone too', async () => {
+  await t.rpc('request_transfer_for', { p_actor: 'approver', p_reservation: CLOUD });
+  await update(CLOUD, 120000);
+  expect(await resv(CLOUD)).not.toHaveProperty('wait');
+});
+
+test('an approval never covers more than the approver saw', async () => {
+  await update(CLOUD, 500000);
+  await refused('approve_over_budget', { p_actor: 'approver', p_reservation: CLOUD, p_note: '', p_expected: 60000 }, 'STALE');
+  await t.rpc('approve_over_budget', { p_actor: 'approver', p_reservation: CLOUD, p_note: '', p_expected: 380000 });
+  expect(await resv(CLOUD)).toMatchObject({ st: 'HELD', held: 500000, over: 0 });
+});
+
+test('finished reservations, bad amounts and other people are refused', async () => {
+  const { id } = await reserve();
+  for (const p_amount of [0, -1, 1.001, null])
+    await refused('update_reservation', { ...acc, p_reservation: id, p_amount }, 'INVALID');
+  await refused('update_reservation', { p_actor: 'owner', p_reservation: 'RSV-2129', p_amount: 1 }, 'FORBIDDEN');
+  await refused('update_reservation', { p_actor: 'viewer', p_reservation: id, p_amount: 1 }, 'FORBIDDEN');
+  await t.rpc('release_reservation', { ...acc, p_reservation: id });
+  await refused('update_reservation', { ...acc, p_reservation: id, p_amount: 1 }, 'WRONG_STATUS');
+  await refused('update_reservation', { ...acc, p_reservation: 'RSV-2011', p_amount: 1 }, 'WRONG_STATUS'); // settled
+});
+
+test('CLOSING takes a lower amount only, CLOSED takes nothing', async () => {
+  const { id } = await reserve();
+  const year = (p_status) => t.rpc('set_year_status', { ...acc, p_year: 2026, p_status, p_ack: true });
+  await year('CLOSING');
+  await refused('update_reservation', { ...acc, p_reservation: id, p_amount: 1001 }, 'YEAR_NOT_OPEN');
+  await update(id, 900);
+  await year('CLOSED');
+  await refused('update_reservation', { ...acc, p_reservation: id, p_amount: 800 }, 'YEAR_NOT_OPEN');
+});

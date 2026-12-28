@@ -115,6 +115,62 @@ begin
   return jsonb_build_object('id', r.id, 'released', r.held);
 end $$;
 
+-- p_amount is the new total, so the same request sent twice changes nothing.
+create function update_reservation(p_actor text, p_reservation text, p_amount numeric,
+  p_provider text default null, p_note text default null)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  a actors := require_role(p_actor, 'accounting', 'owner');
+  v_by text := coalesce(nullif(core_text(p_provider, null), ''), a.name);
+  v_note text := nullif(core_text(p_note, null), '');
+  r reservations := core_lock_reservation(p_reservation, 'OPEN', 'CLOSING');
+  s record;
+  v_move numeric;
+  v_over numeric;
+begin
+  perform core_check_own(a, r.requester);
+  if r.status not in ('HELD', 'PENDING_APPROVAL') then
+    perform fail('WRONG_STATUS', r.id || ' is ' || r.status);
+  end if;
+  perform core_check_amount(p_amount);
+  if p_amount > r.amount then
+    perform lock_year(r.year, 'OPEN');
+    select * into s from budget_balance(r.budget_id, r.year);
+    v_move := least(p_amount - r.amount, greatest(s.available, 0));
+    v_over := r.over + (p_amount - r.amount) - v_move;
+    perform add_entry(r.budget_id, r.year, 'RESERVE', v_move, r.id, v_by, v_note);
+  else
+    -- What waits for approval goes first. Only the rest was held.
+    v_over := greatest(r.over - (r.amount - p_amount), 0);
+    v_move := (r.amount - p_amount) - (r.over - v_over);
+    perform add_entry(r.budget_id, r.year, 'RELEASE', v_move, r.id, v_by, v_note);
+  end if;
+  update reservations set amount = p_amount, held = p_amount - v_over, over = v_over,
+    status = case when v_over > 0 then 'PENDING_APPROVAL' else 'HELD' end,
+    waiting_transfer = waiting_transfer and v_over > 0, note = coalesce(v_note, note)
+  where id = r.id;
+  return jsonb_build_object('id', r.id, 'held', p_amount - v_over, 'over', v_over);
+end $$;
+
+drop function approve_over_budget(text, text, text);
+create function approve_over_budget(p_actor text, p_reservation text, p_note text, p_expected numeric default null)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  a actors := require_role(p_actor, 'approver');
+  r reservations := core_lock_reservation(p_reservation, 'OPEN');
+begin
+  if r.status <> 'PENDING_APPROVAL' then
+    perform fail('WRONG_STATUS', r.id || ' is already ' || r.status);
+  end if;
+  -- The provider can change the amount while the approver is looking at it.
+  if r.over <> p_expected then
+    perform fail('STALE', 'The amount changed. Check the new amount before approving.');
+  end if;
+  update reservations set status = 'HELD', held = amount, over = 0, waiting_transfer = false where id = r.id;
+  perform add_entry(r.budget_id, r.year, 'RESERVE', r.over, r.id, a.name);
+  return jsonb_build_object('id', r.id);
+end $$;
+
 /* ---------- snapshot ---------- */
 
 create or replace function get_snapshot() returns jsonb
@@ -196,6 +252,10 @@ revoke all on function add_entry(text, int, text, numeric, text, text, text) fro
 revoke all on function reserve_budget(text, text, text, int, numeric, text, text, text, text) from public, anon, authenticated, service_role;
 revoke all on function settle_reservation(text, text, numeric, text, text) from public, anon, authenticated, service_role;
 revoke all on function release_reservation(text, text, text, text) from public, anon, authenticated, service_role;
+revoke all on function update_reservation(text, text, numeric, text, text) from public, anon, authenticated, service_role;
+revoke all on function approve_over_budget(text, text, text, numeric) from public, anon, authenticated, service_role;
+grant execute on function update_reservation(text, text, numeric, text, text) to service_role;
+grant execute on function approve_over_budget(text, text, text, numeric) to service_role;
 grant execute on function reserve_budget(text, text, text, int, numeric, text, text, text, text) to service_role;
 grant execute on function settle_reservation(text, text, numeric, text, text) to service_role;
 grant execute on function release_reservation(text, text, text, text) to service_role;
