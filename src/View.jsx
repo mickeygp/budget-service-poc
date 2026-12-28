@@ -1391,7 +1391,16 @@ export default function View({ v }) {
                 </label>
               ) : null}
               {v.fx.pools ? (
-                <div style={{ background: '#FCEACB', color: '#5E3600', borderRadius: '6px', padding: '8px 14px' }}>{v.fx.pools}</div>
+                <div style={{ background: '#FCEACB', color: '#5E3600', borderRadius: '6px', padding: '8px 14px' }}>
+                  {v.fx.pools.text}
+                  <ul style={{ margin: '4px 0 0', paddingLeft: '20px' }}>
+                    {v.fx.pools.list.map((r) => (
+                      <li key={r.co + r.name}>
+                        {r.name}, {r.co}: {r.left} THB
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ) : null}
               {v.fx.next ? (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>

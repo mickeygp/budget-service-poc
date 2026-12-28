@@ -167,6 +167,14 @@ begin
   return jsonb_build_object('id', r.id, 'held', r.held, 'over', r.over, 'duplicate', false);
 end $$;
 
+-- What a budget got from pools in one year. This is part of its amount, although the ledger holds it as a transfer.
+create function split_in(p_budget text, p_year int) returns numeric language sql stable set search_path = public, pg_temp as $$
+  select coalesce(sum(l.amount), 0)
+  from budget_split_lines l
+  join budget_splits s on s.id = l.split_id
+  where l.budget_id = p_budget and s.year = p_year
+$$;
+
 create or replace function set_budget_amount(p_actor text, p_budget text, p_year int, p_amount numeric, p_expected numeric, p_reason text)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare
@@ -174,6 +182,7 @@ declare
   s record;
   v_reason text := core_text(p_reason, null);
   v_type text;
+  v_now numeric;
 begin
   perform lock_year(p_year, 'OPEN', 'CLOSING');
   perform lock_budgets(array[p_budget]);
@@ -182,18 +191,76 @@ begin
     perform core_check_amount(p_amount);
   end if;
   select * into s from budget_balance(p_budget, p_year);
-  if s.base is distinct from p_expected then
-    perform fail('STALE', 'The amount changed to ' || trim(to_char(s.base, 'FM999,999,999,999,990')) || ' in the meantime. Check it and try again.');
-  elsif p_amount = s.base then
+  v_now := s.base + split_in(p_budget, p_year);
+  if v_now is distinct from p_expected then
+    perform fail('STALE', 'The amount changed to ' || trim(to_char(v_now, 'FM999,999,999,999,990')) || ' in the meantime. Check it and try again.');
+  elsif p_amount = v_now then
     perform fail('INVALID', 'The amount is the same as before');
-  elsif s.available + p_amount - s.base < 0 then
+  elsif s.available + p_amount - v_now < 0 then
     perform fail('INSUFFICIENT', case when (select type from budgets where id = p_budget) = 'POOL'
       then 'The new amount is below what was already split or transferred out'
       else 'The new amount is below what is already reserved and consumed' end);
   end if;
-  v_type := case when s.base = 0 then 'ALLOCATE' else 'ADJUST' end;
-  perform add_entry(p_budget, p_year, v_type, p_amount - s.base, coalesce(nullif(v_reason, ''), 'FY' || p_year), a.name);
-  return jsonb_build_object('type', v_type, 'diff', p_amount - s.base);
+  v_type := case when v_now = 0 then 'ALLOCATE' else 'ADJUST' end;
+  perform add_entry(p_budget, p_year, v_type, p_amount - v_now, coalesce(nullif(v_reason, ''), 'FY' || p_year), a.name);
+  return jsonb_build_object('type', v_type, 'diff', p_amount - v_now);
+end $$;
+
+-- Same as in 0004, but a budget that got its money from a pool can be adjusted too.
+create or replace function submit_adjustment(p_actor text, p_adjustment text, p_lines jsonb, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  a actors := require_role(p_actor, 'manager');
+  x adjustments;
+  v_reason text;
+  v_lines jsonb := '[]';
+  l jsonb;
+  s record;
+  nm text;
+  other text;
+  v int;
+begin
+  perform plan_check_lines(p_lines);
+  select * into x from adjustments where id = p_adjustment;
+  if x.id is null then
+    perform fail('NOT_FOUND', 'Adjustment not found');
+  end if;
+  perform plan_check_scope(a, x.department_id);
+  perform lock_year(x.year, 'OPEN');
+  perform lock_budgets(plan_budget_ids(p_lines));
+  x := adjust_get(p_adjustment);
+  perform plan_check_status(x.id, x.status, 'DRAFT', 'RETURNED');
+
+  for l in select e from jsonb_array_elements(adjust_clean(p_lines, '[]', x.department_id, x.year)) with ordinality t (e, i) order by i loop
+    -- With no old lines, "from" is the current amount. Lines without a change are left out.
+    continue when l -> 'amt' = l -> 'from';
+    select name into nm from budgets where id = l ->> 'b';
+    select * into s from budget_balance(l ->> 'b', x.year);
+    perform core_check_live(l ->> 'b', x.year);
+    if s.base + split_in(l ->> 'b', x.year) = 0 then
+      perform fail('INVALID', nm || ' has no amount in ' || x.year);
+    end if;
+    perform core_check_amount((l ->> 'amt')::numeric);
+    if (l ->> 'amt')::numeric < s.reserved + s.consumed then
+      perform fail('INSUFFICIENT', 'The new amount of ' || nm || ' is below what is already used');
+    end if;
+    v_lines := v_lines || l;
+  end loop;
+  if jsonb_array_length(v_lines) = 0 then
+    perform fail('INVALID', 'Change at least one amount');
+  end if;
+  v_reason := core_text(p_reason, 'Enter a reason for the adjustment');
+  select o.id into other from adjustments o
+  where o.id <> x.id and o.year = x.year and o.status = 'SUBMITTED' and plan_budget_ids(o.lines) && plan_budget_ids(v_lines) limit 1;
+  if other is not null then
+    perform fail('IN_USE', 'Some budgets are already in ' || other);
+  end if;
+
+  select count(*) + 1 into v from adjustment_versions where adjustment_id = x.id;
+  insert into adjustment_versions (adjustment_id, number, submitted_by, lines, reason) values (x.id, v, a.name, v_lines, v_reason);
+  update adjustments set status = 'SUBMITTED', lines = v_lines, reason = v_reason, submitted_at = now(),
+    decided_by = null, decided_at = null, note = null where id = x.id;
+  return jsonb_build_object('id', x.id, 'version', v);
 end $$;
 
 /* ---------- split ---------- */
@@ -541,6 +608,6 @@ $$;
 
 revoke all on function create_budget(text, text, text, text, jsonb, jsonb, int, numeric, text) from public, anon, authenticated, service_role;
 revoke all on function core_save_details(text, text, text, text, jsonb, jsonb, boolean, text) from public, anon, authenticated, service_role;
-revoke all on function split_pool(text, text, int, jsonb, text), sample_data() from public, anon, authenticated, service_role;
+revoke all on function split_pool(text, text, int, jsonb, text), sample_data(), split_in(text, int) from public, anon, authenticated, service_role;
 grant execute on function split_pool(text, text, int, jsonb, text) to service_role;
 grant execute on function create_budget(text, text, text, text, jsonb, jsonb, int, numeric, text) to service_role;

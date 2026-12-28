@@ -64,7 +64,7 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 - `split_pool`: `p_lines` is `[{name, gl, owners, amt}]`. Creates one standard budget per line in the pool's company, with the pool's attributes. The year must be `OPEN` and the total at most the pool's available amount. All lines succeed or none do. The ledger gets `TRANSFER_OUT` on the pool and `TRANSFER_IN` on each new budget with the split ID (`SPL-001`) as reference. No approval.
 - The snapshot has `splits`, newest first: `{id, b, y, at, by, note?, lines: [{b, amt}]}`; `b` is the pool, and `b` in a line is the new budget.
 - After the first split `update_budget` keeps the pool's name and company (`LOCKED`).
-- `set_budget_amount`: `p_amount` is the new base amount (ALLOCATE + ADJUST, without transfers), 0 allowed. `p_expected` is the base the user saw; `STALE` if it changed.
+- `set_budget_amount`: `p_amount` is the new base amount (ALLOCATE + ADJUST, without transfers), 0 allowed. For a budget made by a split, the base includes what it got from the pool. `p_expected` is the base the user saw; `STALE` if it changed.
 - `reserve_budget`: the requester must be an owner; the `owner` role may only act for itself. Same system + reference returns the first reservation with `duplicate: true` and reserves nothing.
 - `settle_reservation`: only `HELD`, year `OPEN` or `CLOSING`, actual above the held amount is refused (`INVALID`).
 - `release_reservation`: allowed in every year status, as in the POC (open question).
@@ -100,6 +100,7 @@ adjustment  {b, from, amt, note, ok?, appr?, done?}
 
 - The database never trusts derived values from the browser. It keeps only the fields the role may set: a manager sets `id, b, name, cat, cost, amt, reason` or `b, amt, note`; Accounting sets only `ok, appr, src, gl, type` (plan) or `ok, appr` (adjustment) on the submitted lines, matched by `id` or `b`.
 - `save_*` accepts unfinished lines (empty name, amount 0). `submit_*` validates everything and creates the next version.
+- `submit_adjustment` refuses a budget whose base amount is 0. Money from a split counts as base amount here too.
 - `from` (adjustment) is the budget amount including transfers. On `save_adjustment` a line keeps its stored `from`, and a new line gets the current amount. On `submit_adjustment` every `from` becomes the current amount. Returning a request keeps `from`; that fixes the `NaN` bug.
 - `approve_adjustment`: without `appr`, the new amount is the current amount + (`amt` − `from`). With `appr`, it is `appr`. `done` stores the applied difference. The ledger entry is `ADJUST` with the request ID as reference.
 - `approve_*` needs `p_version` to be the latest version (`STALE` otherwise), a note when a line is rejected, and at least one approved line.

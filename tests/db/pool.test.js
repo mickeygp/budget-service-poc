@@ -292,3 +292,27 @@ test('an adjustment changes what is left in a pool, never below zero', async () 
   await t.rpc('approve_adjustment', { ...a, p_lines: '[]' });
   expect((await t.bal(id, 2026)).available).toBe(100000);
 });
+
+test('a manager can adjust a budget in the year it was split out', async () => {
+  const MKT = [{ t: 'department', n: 'MKT, Company A' }];
+  const { budgets } = await t.rpc('split_pool', split(await make({ p_owners: J(MKT) }), [line('T1', 300000, { owners: MKT })]));
+  const m = { p_actor: 'manager-mkt' };
+  const x = await t.rpc('create_adjustment', { ...m, p_company: 'Company A', p_year: 2026 });
+  const lines = (amt) => J([{ b: budgets[0], amt, note: '' }]);
+  await t.rpc('submit_adjustment', { ...m, p_adjustment: x.id, p_lines: lines(200000), p_reason: 'Cheaper' });
+  await t.rpc('approve_adjustment', { ...acc, p_adjustment: x.id, p_version: 1, p_lines: '[]', p_note: '' });
+  expect((await t.bal(budgets[0], 2026)).available).toBe(200000);
+});
+
+test('the amount of a split budget includes what it got from the pool', async () => {
+  const { budgets } = await t.rpc('split_pool', split(await make(), [line('T1', 300000)]));
+  const a = { ...acc, p_budget: budgets[0], p_year: 2026, p_reason: '' };
+  await refused('set_budget_amount', { ...a, p_amount: 400000, p_expected: 0 }, 'STALE');
+  await t.rpc('set_budget_amount', { ...a, p_amount: 400000, p_expected: 300000 });
+  expect((await t.bal(budgets[0], 2026)).available).toBe(400000);
+  await t.rpc('set_budget_amount', { ...a, p_amount: 100000, p_expected: 400000 });
+  expect((await t.bal(budgets[0], 2026)).available).toBe(100000);
+  await refused('set_budget_amount', { ...a, p_amount: -1, p_expected: 100000 }, 'INVALID');
+  await t.rpc('set_budget_amount', { ...a, p_amount: 0, p_expected: 100000 });
+  expect((await t.bal(budgets[0], 2026)).available).toBe(0);
+});
