@@ -1,6 +1,6 @@
 import React from 'react';
 
-// Year > company > G/L source > G/L account > budget. Used by Budget list and Budget Summary.
+// Year > company > pools, then G/L source > G/L account > budget. Used by Budget list and Budget Summary.
 export default function BudgetTable({ rows, className, style }) {
   return (
     <div className={className} style={{ overflow: 'auto', ...style }}>
@@ -8,7 +8,7 @@ export default function BudgetTable({ rows, className, style }) {
         <thead>
           <tr>
             <th scope="col" style={{ width: '33%' }}>
-              Year / company / source / G/L account / budget
+              Year / company / source or pools / G/L account / budget
             </th>
             <th scope="col" style={{ width: '13%' }}>
               Attributes

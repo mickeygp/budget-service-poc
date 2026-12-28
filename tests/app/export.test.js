@@ -14,6 +14,7 @@ const d = {
     {
       id: 'b1',
       name: '=1+1',
+      type: 'Standard',
       co: 'Company A',
       src: 'Peak',
       code: '0400',
@@ -30,10 +31,11 @@ const d = {
     {
       id: 'b2',
       name: 'Two',
+      type: 'Pool',
       co: 'Company A',
-      src: 'Peak',
-      code: '0400',
-      gl: 'Freight',
+      src: '',
+      code: '',
+      gl: '',
       category: '',
       costType: '',
       owners: 'IT',
@@ -68,6 +70,7 @@ test('the export has numbers, text codes and clock times', async () => {
   expect(cells(budgets.data[1])).toEqual([
     'b1',
     '=1+1',
+    'Standard',
     'Company A',
     'Peak',
     '0400',
@@ -83,6 +86,7 @@ test('the export has numbers, text codes and clock times', async () => {
     0.5,
   ]);
   expect(budgets.data[1][1].type).toBe(String); // never a formula
+  expect(cells(budgets.data[2]).slice(2, 7)).toEqual(['Pool', 'Company A', null, null, null]);
   expect(budgets.data[2].at(-1)).toBeNull(); // no amount, no percentage
   expect(log.data[1][0].value.toISOString()).toBe('2026-08-28T16:05:00.000Z');
   expect(cells(log.data[1]).slice(-3)).toEqual([20, -20, 'Yes']);
@@ -93,5 +97,5 @@ test('the export has numbers, text codes and clock times', async () => {
 });
 
 test('pending approval is exported only for the last day', () => {
-  expect(summarySheets({ ...d, past: false })[0].data[1][13].value).toBe(0);
+  expect(summarySheets({ ...d, past: false })[0].data[1][14].value).toBe(0);
 });

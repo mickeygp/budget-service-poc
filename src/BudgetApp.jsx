@@ -5,6 +5,7 @@ import { callDatabase } from './server/actions.js';
 import { downloadSummary } from './export.js';
 import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo, windowOf } from './replay.js';
 import { mergeSnapshot } from './snapshot.js';
+import { isPool } from './split.js';
 import View from './View.jsx';
 
 const PEOPLE = ['Pakorn Wattanakul', 'Manassawee Thongdee', 'Teerapat Sukjai', 'Onanong Prommas', 'Kitti Saengthong', 'Nattaya Boonmee'];
@@ -43,6 +44,7 @@ const GL = [
 const SRC = [...new Set(GL.map((g) => g.src))];
 const gla = (k) => GL.find((g) => g.key === k) || { src: '', code: '', name: '' };
 const glName = (k) => {
+  if (!k) return 'No G/L account';
   const g = gla(k);
   return g.src + ' ' + g.code + ' ' + g.name;
 };
@@ -325,7 +327,7 @@ export default class BudgetApp extends React.Component {
         };
       });
 
-    /* list: year > company > G/L source > G/L account > budget */
+    /* list: year > company > pools, then G/L source > G/L account > budget */
     const q = (S.q || '').trim().toLowerCase(),
       ly = S.ly || '',
       lsrc = S.lsrc || '',
@@ -390,42 +392,44 @@ export default class BudgetApp extends React.Component {
         });
         return on;
       };
+      const add = ({ b, s }) =>
+        rows.push({
+          key: yy + '|' + b.id,
+          isG: false,
+          isB: true,
+          lv: 4,
+          yy,
+          name: b.name,
+          pad: '8px 14px 8px ' + (isPool(b) ? 94 : 114) + 'px',
+          bg: '#FFFFFF',
+          fw: 400,
+          a1: av(b, 'category') || (av(b, 'costType') ? '' : 'Not set'),
+          a2: av(b, 'costType'),
+          owners: b.owners[0].n.replace(', ' + b.co, '') + (b.owners.length > 1 ? ' +' + (b.owners.length - 1) : ''),
+          alloc: dash(s.al, s.al),
+          res: dash(s.al, s.res),
+          con: dash(s.al, s.con),
+          av: dash(s.al, s.av),
+          avc: avc(s.av),
+          pend: s.pend ? fmt(s.pend) : '',
+          wc: s.wc,
+          wr: s.wr,
+          pct: live(b, yy) ? s.pct : 'Ended ' + b.last,
+          ...leaf(b, yy),
+        });
       if (!it.length || !grp(0, String(yy), String(yy), it, dflt, S.years[yy])) return;
       COS.forEach((co) => {
         const ic = it.filter((x) => x.b.co === co);
         if (!ic.length || !grp(1, yy + '|' + co, co, ic, true)) return;
+        const ip = ic.filter((x) => isPool(x.b)).sort((a, b) => a.b.name.localeCompare(b.b.name));
+        if (ip.length && grp(2, yy + '|' + co + '|pool', 'Pools (no G/L account)', ip, true)) ip.forEach(add);
         SRC.forEach((src) => {
           const is = ic.filter((x) => x.g.src === src);
           if (!is.length || !grp(2, yy + '|' + co + '|' + src, src, is, true)) return;
           GL.filter((g) => g.co === co && g.src === src).forEach((g) => {
             const ig = is.filter((x) => x.g.key === g.key).sort((a, b) => a.b.name.localeCompare(b.b.name));
             if (!ig.length || !grp(3, yy + '|' + g.key, g.code + ' ' + g.name, ig, true)) return;
-            ig.forEach(({ b, s }) =>
-              rows.push({
-                key: yy + '|' + b.id,
-                isG: false,
-                isB: true,
-                lv: 4,
-                yy,
-                name: b.name,
-                pad: '8px 14px 8px 114px',
-                bg: '#FFFFFF',
-                fw: 400,
-                a1: av(b, 'category') || (av(b, 'costType') ? '' : 'Not set'),
-                a2: av(b, 'costType'),
-                owners: b.owners[0].n.replace(', ' + b.co, '') + (b.owners.length > 1 ? ' +' + (b.owners.length - 1) : ''),
-                alloc: dash(s.al, s.al),
-                res: dash(s.al, s.res),
-                con: dash(s.al, s.con),
-                av: dash(s.al, s.av),
-                avc: avc(s.av),
-                pend: s.pend ? fmt(s.pend) : '',
-                wc: s.wc,
-                wr: s.wr,
-                pct: live(b, yy) ? s.pct : 'Ended ' + b.last,
-                ...leaf(b, yy),
-              }),
-            );
+            ig.forEach(add);
           });
         });
       });
@@ -614,6 +618,7 @@ export default class BudgetApp extends React.Component {
                 ...s,
                 id: b.id,
                 name: b.name,
+                type: isPool(b) ? 'Pool' : 'Standard',
                 co: b.co,
                 src: g.src,
                 code: g.code,
@@ -694,12 +699,13 @@ export default class BudgetApp extends React.Component {
       fe = S.fErr || {};
     const fY = F.y ?? (S.years[y] === 'OPEN' ? y : allY.find((n) => S.years[n] === 'OPEN'));
     const sf = (o) => set({ form: { ...F, ...o }, fErr: {} });
+    const fPool = F.type === 'POOL';
     const saveForm = () => {
       const e = {};
       if (!F.name.trim()) e.name = 'Enter a budget name';
       else if (F.co && nameUsed(F.name, F.co, F.editing)) e.name = F.co + ' already has a budget with this name';
       if (!F.co) e.co = 'Select a company';
-      if (!F.gl) e.gl = 'Select a G/L source and account';
+      if (!fPool && !F.gl) e.gl = 'Select a G/L source and account';
       if (!F.editing && !F.amt) e.amt = 'Enter an amount';
       if (!F.owners.length) e.owner = 'Add at least one owner';
       if (Object.keys(e).length) return set({ fErr: e });
@@ -714,7 +720,7 @@ export default class BudgetApp extends React.Component {
         );
       act(
         'create_budget',
-        { ...args, p_year: fY, p_amount: F.amt },
+        { ...args, p_year: fY, p_amount: F.amt, p_type: fPool ? 'POOL' : 'STANDARD' },
         ({ id }) =>
           go('detail', {
             bid: id,
@@ -914,7 +920,7 @@ export default class BudgetApp extends React.Component {
     /* try a budget */
     const uWho = role === 'owner' ? me : S.uWho || PEOPLE[0],
       uDemo = p.prefill === 'use';
-    const uList = S.budgets.filter((b) => live(b, y) && canUse(uWho, b)).map((b) => ({ b, s: this.bal(b.id, y) }));
+    const uList = S.budgets.filter((b) => live(b, y) && !isPool(b) && canUse(uWho, b)).map((b) => ({ b, s: this.bal(b.id, y) }));
     const uPick = uList.find((x) => x.b.id === (S.uB ?? (uDemo ? 'bgt_m0a7x4jp' : ''))) || uList[0];
     const uAmt = S.uAmt ?? (uDemo ? 200000 : 0),
       uSys = S.uSys || 'Travel Request';
@@ -2260,7 +2266,10 @@ export default class BudgetApp extends React.Component {
         attrs: S.adefs.map((d) => ({ k: d.k, v: av(B, d.k) || '–' })),
         canTransfer,
         edit: () =>
-          go('form', { fErr: {}, form: { editing: B.id, name: B.name, co: B.co, id: B.id, gl: B.gl, owners: B.owners, attrs: B.attrs } }),
+          go('form', {
+            fErr: {},
+            form: { editing: B.id, name: B.name, type: B.type, co: B.co, id: B.id, gl: B.gl || '', owners: B.owners, attrs: B.attrs },
+          }),
         alloc: () => set({ aOpen: !S.aOpen, aAmt: null, aReason: '', toast: '' }),
         amtOpen: !!S.aOpen && role === 'accounting',
         amtOff: locked || !live(B, y),
@@ -2306,6 +2315,12 @@ export default class BudgetApp extends React.Component {
         used: !!F.editing && isUsed(F.editing),
         title: F.editing ? 'Edit budget' : 'Create budget',
         cta: F.editing ? 'Save' : 'Create budget',
+        isPool: fPool,
+        setPool: (on) => sf(on ? { type: 'POOL', src: '', gl: '' } : { type: undefined }),
+        amtHint: fPool
+          ? 'Full-year amount. Split it before anyone can spend.'
+          : 'Full-year amount. It can be used as soon as the budget is created.',
+        ownTitle: fPool ? 'Owners (who can see this pool)' : 'Owners (who can use this budget)',
         name: F.name,
         id: F.id,
         locked: !!F.editing,
@@ -2339,8 +2354,9 @@ export default class BudgetApp extends React.Component {
           .sort((a, b) => (ot === 'department' && F.co ? b.endsWith(F.co) - a.endsWith(F.co) : 0))
           .filter((n) => !F.owners.some((o) => o.t === ot && o.n === n))
           .map((n) => ({ n })),
-        ownHint:
-          ot === 'person'
+        ownHint: fPool
+          ? 'They cannot spend from it. New budgets start with the same owners.'
+          : ot === 'person'
             ? 'Only owners can find and use this budget when they request spending.'
             : 'Everyone in the ' + ot + ' can find and use this budget, including people who join later.',
         owners: F.owners.map((o) => ({

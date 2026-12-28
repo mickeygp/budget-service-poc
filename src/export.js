@@ -13,11 +13,12 @@ export function summarySheets(d) {
     {
       sheet: 'Budgets',
       stickyRowsCount: 1,
-      columns: cols(16, 28, 13, 11, 13, 26, 16, 11, 36, 16, 16, 16, 16, 18, 9),
+      columns: cols(16, 28, 11, 13, 11, 13, 26, 16, 11, 36, 16, 16, 16, 16, 18, 9),
       data: [
         head([
           'Budget ID',
           'Budget',
+          'Type',
           'Company',
           'G/L source',
           'G/L account',
@@ -33,7 +34,7 @@ export function summarySheets(d) {
           'Usage',
         ]),
         ...d.budgets.map((b) => [
-          ...[b.id, b.name, b.co, b.src, b.code, b.gl, b.category, b.costType, b.owners].map((value) =>
+          ...[b.id, b.name, b.type, b.co, b.src, b.code, b.gl, b.category, b.costType, b.owners].map((value) =>
             value ? { value, type: String } : null,
           ),
           money(b.al),
