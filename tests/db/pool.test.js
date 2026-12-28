@@ -261,3 +261,34 @@ test('after a split the pool keeps its name, company and used amount', async () 
     'INSUFFICIENT',
   );
 });
+
+test('Accounting can approve a new plan line as a pool', async () => {
+  const lines = J([{ id: 1, name: 'Expo 2027', cat: 'Advertising', cost: 'OPEX', amt: 500000, reason: 'Not detailed yet' }]);
+  const { id } = await t.rpc('create_plan', { p_actor: 'manager-mkt', p_company: 'Company A', p_year: 2027, p_lines: lines });
+  await t.rpc('submit_plan', { p_actor: 'manager-mkt', p_plan: id, p_lines: lines });
+  const a = { ...acc, p_plan: id, p_version: 1, p_note: '' };
+  await refused('approve_plan', { ...a, p_lines: J([{ id: 1 }]) }, 'INVALID');
+  await t.rpc('approve_plan', { ...a, p_lines: J([{ id: 1, type: 'POOL' }]) });
+  const s = await t.snap();
+  expect(s.budgets.at(-1)).toMatchObject({ name: 'Expo 2027', type: 'POOL' });
+  expect(s.plans.find((p) => p.id === id).lines[0].type).toBe('POOL');
+});
+
+test('prepare next year sets a pool amount', async () => {
+  const id = await make();
+  await t.rpc('prepare_year', { ...acc, p_year: 2027, p_amounts: { [id]: 5 }, p_end: [] });
+  expect((await t.bal(id, 2027)).available).toBe(5);
+});
+
+test('an adjustment changes what is left in a pool, never below zero', async () => {
+  const id = await make({ p_owners: J([{ t: 'department', n: 'MKT, Company A' }]) });
+  await t.rpc('split_pool', split(id, [line('A', 600000)]));
+  const m = { p_actor: 'manager-mkt' };
+  const x = await t.rpc('create_adjustment', { ...m, p_company: 'Company A', p_year: 2026 });
+  const p_lines = J([{ b: id, amt: 100000, note: '' }]);
+  await t.rpc('submit_adjustment', { ...m, p_adjustment: x.id, p_lines, p_reason: 'Smaller office' });
+  const a = { ...acc, p_adjustment: x.id, p_version: 1, p_note: '' };
+  await refused('approve_adjustment', { ...a, p_lines: J([{ b: id, appr: -1 }]) }, 'INVALID');
+  await t.rpc('approve_adjustment', { ...a, p_lines: '[]' });
+  expect((await t.bal(id, 2026)).available).toBe(100000);
+});

@@ -1,6 +1,6 @@
 // Puts fresh data from the server under the work in progress in this browser.
 
-const REVIEW = ['ok', 'appr', 'src', 'gl'];
+const REVIEW = ['ok', 'appr', 'src', 'gl', 'type'];
 
 // Accounting's choices stay in the browser until the request is decided.
 const keepReview = (key) => (now, old) => {

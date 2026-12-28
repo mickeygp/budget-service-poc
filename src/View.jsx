@@ -2590,38 +2590,53 @@ export default function View({ v }) {
                               {r.isOld ? <div style={{ fontSize: '13px' }}>{r.gl}</div> : null}
                               {r.isNew ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                                  <div style={{ display: 'flex', gap: '6px' }}>
-                                    <select
-                                      className="f"
-                                      aria-label="G/L account source"
-                                      value={r.src}
-                                      onChange={r.setSrc}
-                                      disabled={r.offIn}
-                                      style={{ padding: '0 6px', maxWidth: '104px' }}
-                                    >
-                                      <option value="">Source</option>
-                                      {v.srcs.map((o, i) => (
-                                        <React.Fragment key={i}>
-                                          <option value={o.v}>{o.v}</option>
-                                        </React.Fragment>
-                                      ))}
-                                    </select>
-                                    <select
-                                      className="f"
-                                      aria-label="G/L account code"
-                                      value={r.glv}
-                                      onChange={r.setGl}
-                                      disabled={r.glOff}
-                                      style={{ padding: '0 6px' }}
-                                    >
-                                      <option value="">G/L account</option>
-                                      {r.gls.map((o, i) => (
-                                        <React.Fragment key={i}>
-                                          <option value={o.c}>{o.label}</option>
-                                        </React.Fragment>
-                                      ))}
-                                    </select>
-                                  </div>
+                                  <select
+                                    className="f"
+                                    aria-label={`Type of ${r.name}`}
+                                    value={r.type}
+                                    onChange={r.setType}
+                                    disabled={r.offIn}
+                                    style={{ padding: '0 6px', maxWidth: '104px' }}
+                                  >
+                                    <option value="STANDARD">Standard</option>
+                                    <option value="POOL">Pool</option>
+                                  </select>
+                                  {r.isPool ? (
+                                    <div style={{ fontSize: '13px' }}>No G/L account. Split it before anyone can spend.</div>
+                                  ) : (
+                                    <div style={{ display: 'flex', gap: '6px' }}>
+                                      <select
+                                        className="f"
+                                        aria-label="G/L account source"
+                                        value={r.src}
+                                        onChange={r.setSrc}
+                                        disabled={r.offIn}
+                                        style={{ padding: '0 6px', maxWidth: '104px' }}
+                                      >
+                                        <option value="">Source</option>
+                                        {v.srcs.map((o, i) => (
+                                          <React.Fragment key={i}>
+                                            <option value={o.v}>{o.v}</option>
+                                          </React.Fragment>
+                                        ))}
+                                      </select>
+                                      <select
+                                        className="f"
+                                        aria-label="G/L account code"
+                                        value={r.glv}
+                                        onChange={r.setGl}
+                                        disabled={r.glOff}
+                                        style={{ padding: '0 6px' }}
+                                      >
+                                        <option value="">G/L account</option>
+                                        {r.gls.map((o, i) => (
+                                          <React.Fragment key={i}>
+                                            <option value={o.c}>{o.label}</option>
+                                          </React.Fragment>
+                                        ))}
+                                      </select>
+                                    </div>
+                                  )}
                                 </div>
                               ) : null}
                               <div role="alert" style={{ color: '#A3231B', fontSize: '12.5px' }}>

@@ -1396,7 +1396,7 @@ export default class BudgetApp extends React.Component {
       if (!okL(l)) return '';
       if (!apA(l)) return 'Enter an amount';
       if (b) return apA(l) < curUsed ? 'Below what is already used in ' + PL.y : '';
-      return lDup(l) ? PL.co + ' already has a budget with this name' : !l.gl ? 'Choose the G/L account' : '';
+      return lDup(l) ? PL.co + ' already has a budget with this name' : !l.gl && l.type !== 'POOL' ? 'Choose the G/L account' : '';
     };
     const plBad = LN.filter((x) => lineErr(x)).length,
       okN = LN.filter((x) => okL(x.l)),
@@ -1526,7 +1526,7 @@ export default class BudgetApp extends React.Component {
           diff: x.prev && l.amt ? delta(l.amt, x.prev) : '',
           dc: chg(l.amt - x.prev),
           cur: x.cur && PL.st !== 'APPROVED' ? 'Already ' + fmt(x.cur) + ' in ' + PL.y + ', will be replaced' : '',
-          gl: b ? 'G/L ' + glName(b.gl) : '',
+          gl: !b ? '' : b.gl ? 'G/L ' + glName(b.gl) : 'Pool, no G/L account',
           setName: (e) => upL(l.id, { name: e.target.value }),
           setCat: (e) => upL(l.id, { cat: e.target.value }),
           setCost: (e) => upL(l.id, { cost: e.target.value }),
@@ -1540,6 +1540,9 @@ export default class BudgetApp extends React.Component {
           ap: inp(apA(l)),
           setAp: (e) => upL(l.id, { appr: num(e.target.value) }),
           src,
+          type: l.type || 'STANDARD',
+          isPool: l.type === 'POOL',
+          setType: (e) => upL(l.id, { type: e.target.value, src: '', gl: '' }),
           setSrc: (e) => upL(l.id, { src: e.target.value, gl: '' }),
           glv: l.gl || '',
           setGl: (e) => upL(l.id, { gl: e.target.value }),
@@ -1640,7 +1643,7 @@ export default class BudgetApp extends React.Component {
           {
             p_plan: PL.id,
             p_version: PL.vers.length,
-            p_lines: PL.lines.map(({ id, ok, appr, src, gl }) => ({ id, ok, appr, src, gl })),
+            p_lines: PL.lines.map(({ id, ok, appr, src, gl, type }) => ({ id, ok, appr, src, gl, type })),
             p_note: S.plNote || '',
           },
           ({ created, updated, total }) =>

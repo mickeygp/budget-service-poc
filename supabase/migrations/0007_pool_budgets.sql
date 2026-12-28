@@ -251,6 +251,90 @@ begin
   return jsonb_build_object('id', v_split, 'total', v_total, 'budgets', to_jsonb(v_ids));
 end $$;
 
+/* ---------- planning ---------- */
+
+-- Same as before, but Accounting may turn a new line into a pool.
+create or replace function approve_plan(p_actor text, p_plan text, p_version int, p_lines jsonb, p_note text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  a actors := require_role(p_actor, 'accounting');
+  v_note text := core_text(p_note, null);
+  x plans;
+  d record;
+  l jsonb;
+  o jsonb;
+  s record;
+  res jsonb := '[]';
+  v_appr numeric;
+  v_budget text;
+  v_type text;
+  v_total numeric := 0;
+  n_new int := 0;
+  n_old int := 0;
+  n_rej int := 0;
+begin
+  perform plan_check_lines(p_lines);
+  select * into x from plans where id = p_plan;
+  if x.id is null then
+    perform fail('NOT_FOUND', 'Plan not found');
+  end if;
+  perform plan_check_status(x.id, x.status, 'SUBMITTED');
+  perform plan_lock_year(x.year, true);
+  perform lock_budgets(plan_budget_ids(x.lines));
+  x := plan_get(p_plan);
+  perform plan_check_status(x.id, x.status, 'SUBMITTED');
+  perform plan_check_version(x.id, (select max(number) from plan_versions where plan_id = x.id), p_version);
+  select dp.code, c.name as company, dp.code || ', ' || c.name as label into d
+  from departments dp join companies c on c.id = dp.company_id where dp.id = x.department_id;
+
+  for l in select e from jsonb_array_elements(x.lines) with ordinality t (e, i) order by i loop
+    o := coalesce((select e from jsonb_array_elements(p_lines) e where e ->> 'id' = l ->> 'id' limit 1), '{}');
+    if o -> 'ok' = 'false' then
+      n_rej := n_rej + 1;
+      res := res || (l || '{"ok": false}');
+      continue;
+    end if;
+    v_appr := plan_number(coalesce(nullif(o -> 'appr', 'null'), l -> 'amt'));
+    perform core_check_amount(v_appr);
+    v_budget := l ->> 'b';
+    if v_budget is null then
+      v_budget := new_budget_id();
+      v_type := coalesce(o ->> 'type', 'STANDARD');
+      if v_type <> 'POOL' and coalesce(o ->> 'gl', '') = '' then
+        perform fail('INVALID', 'Choose the G/L account');
+      end if;
+      perform core_save_details(v_budget, l ->> 'name', d.company, o ->> 'gl',
+        jsonb_build_array(jsonb_build_object('t', 'department', 'n', d.label)),
+        jsonb_build_array(jsonb_build_object('k', 'category', 'v', l ->> 'cat'),
+          jsonb_build_object('k', 'costType', 'v', l ->> 'cost')), true, v_type);
+      perform add_entry(v_budget, x.year, 'ALLOCATE', v_appr, x.id, a.name);
+      l := l || jsonb_strip_nulls(jsonb_build_object('gl', nullif(o ->> 'gl', ''), 'type', nullif(v_type, 'STANDARD'), 'wasNew', true));
+      n_new := n_new + 1;
+    else
+      perform core_check_live(v_budget, x.year);
+      select * into s from budget_balance(v_budget, x.year);
+      if v_appr < s.reserved + s.consumed - s.transfers then
+        perform fail('INSUFFICIENT', 'An amount is below what is already used in ' || x.year);
+      end if;
+      perform add_entry(v_budget, x.year, case when s.base = 0 then 'ALLOCATE' else 'ADJUST' end, v_appr - s.base, x.id, a.name);
+      l := l || '{"wasNew": false}';
+      n_old := n_old + 1;
+    end if;
+    v_total := v_total + v_appr;
+    res := res || (l || jsonb_build_object('b', v_budget, 'ok', true, 'appr', v_appr));
+  end loop;
+  if n_new + n_old = 0 then
+    perform fail('INVALID', 'Nothing is approved. Return the plan instead.');
+  elsif n_rej > 0 and v_note = '' then
+    perform fail('INVALID', 'Write a comment to explain the rejected items');
+  end if;
+
+  update plans set status = 'APPROVED', lines = res, decided_by = a.name, decided_at = now(), note = v_note where id = x.id;
+  update plan_versions set status = 'APPROVED', decided_by = a.name, decided_at = now(), note = v_note
+  where plan_id = x.id and number = p_version;
+  return jsonb_build_object('id', x.id, 'created', n_new, 'updated', n_old, 'total', v_total);
+end $$;
+
 /* ---------- snapshot ---------- */
 
 create or replace function get_snapshot() returns jsonb
