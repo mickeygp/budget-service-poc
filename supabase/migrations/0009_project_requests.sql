@@ -342,6 +342,115 @@ begin
   return jsonb_build_object('id', x.id, 'version', v);
 end $$;
 
+/* ---------- decisions of the Approver ---------- */
+
+-- The caller holds the locks of the year and both budgets.
+create function core_insert_transfer(p_from text, p_to text, p_year int, p_amount numeric, p_reason text, p_by text, p_project text) returns text
+language plpgsql set search_path = public, pg_temp as $$
+declare v_id text;
+begin
+  perform core_check_transfer(p_from, p_to, p_year, p_amount);
+  v_id := 'TRF-' || to_char(nextval('transfer_no'), 'FM9999999000');
+  insert into transfers (id, from_budget_id, to_budget_id, year, amount, reason, requested_by, project_id)
+  values (v_id, p_from, p_to, p_year, p_amount, p_reason, p_by, p_project);
+  return v_id;
+end $$;
+
+-- Same as in 0003, on top of the function above.
+create or replace function create_transfer(p_actor text, p_from text, p_to text, p_year int, p_amount numeric, p_reason text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  a actors := require_role(p_actor, 'accounting');
+  v_reason text := core_text(p_reason, 'Enter a reason');
+begin
+  perform core_check_amount(p_amount);
+  if p_from = p_to then
+    perform fail('INVALID', 'Source and target must be different');
+  end if;
+  perform lock_year(p_year, 'OPEN');
+  perform lock_budgets(array[p_from, p_to]);
+  return jsonb_build_object('id', core_insert_transfer(p_from, p_to, p_year, p_amount, v_reason, a.name, null));
+end $$;
+
+create function return_project(p_actor text, p_project text, p_note text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  a actors := require_role(p_actor, 'approver');
+  v_note text := core_text(p_note, 'Write what the manager should change');
+  x project_requests := project_get(p_project);
+begin
+  perform plan_check_status(x.id, x.status, 'SUBMITTED');
+  update project_requests set status = 'RETURNED', decided_by = a.name, decided_at = now(), note = v_note where id = x.id;
+  update project_request_versions set status = 'RETURNED', decided_by = a.name, decided_at = now(), note = v_note
+  where project_id = x.id and status = 'SUBMITTED';
+  return jsonb_build_object('id', x.id);
+end $$;
+
+-- Creates the requests that follow from the project, all of them or none. The ledger does not change here.
+create function approve_project(p_actor text, p_project text, p_version int, p_note text)
+returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  a actors := require_role(p_actor, 'approver');
+  v_note text := core_text(p_note, null);
+  x project_requests;
+  v project_request_versions;
+  l jsonb;
+  v_reason text;
+  v_why text;
+  v_amount numeric;
+  v_plan jsonb := '[]';
+  v_adjust jsonb := '[]';
+  v_plan_id text;
+  v_adjust_id text;
+  v_transfers text[] := '{}';
+begin
+  select * into x from project_requests where id = p_project;
+  if x.id is null then
+    perform fail('NOT_FOUND', 'Project request not found');
+  end if;
+  perform plan_check_status(x.id, x.status, 'SUBMITTED');
+  perform plan_lock_year(x.year, false);
+  perform lock_budgets(project_budget_ids(x.lines));
+  x := project_get(p_project);
+  perform plan_check_status(x.id, x.status, 'SUBMITTED');
+  select * into v from project_request_versions where project_id = x.id order by number desc limit 1;
+  perform plan_check_version(x.id, v.number, p_version);
+  -- The owners of a budget may have changed since the project was sent.
+  perform project_check(x.department_id, x.year, x.head, project_clean(x.lines, x.department_id));
+
+  v_reason := x.id || ': ' || (x.head ->> 'title');
+  for l in select e from jsonb_array_elements(x.lines) with ordinality t (e, i) order by i loop
+    v_why := v_reason || case when l ->> 'note' <> '' then '. ' || (l ->> 'note') else '' end;
+    if l ->> 'act' = 'NEW' then
+      v_plan := v_plan || jsonb_build_array((l - 'act' - 'note') || jsonb_build_object('reason', v_why));
+    elsif l ->> 'act' = 'CHANGE' and project_in_plan(l ->> 'b', x.year) then
+      v_plan := v_plan || jsonb_build_array(jsonb_build_object('id', l -> 'id', 'b', l ->> 'b', 'amt', l -> 'amt', 'reason', v_why));
+    elsif l ->> 'act' = 'CHANGE' then
+      select amount into v_amount from budget_balance(l ->> 'b', x.year);
+      v_adjust := v_adjust || jsonb_build_array(jsonb_build_object('b', l ->> 'b', 'amt', v_amount + (l ->> 'amt')::numeric, 'note', l ->> 'note'));
+    elsif l ->> 'act' = 'TRANSFER' then
+      v_transfers := v_transfers
+        || core_insert_transfer(l ->> 'from', l ->> 'b', x.year, (l ->> 'amt')::numeric, v_why, v.submitted_by, x.id);
+    end if;
+  end loop;
+  -- Not create_plan() and create_adjustment(): those choose the department from the manager, not from the project.
+  if v_plan <> '[]' then
+    v_plan_id := 'PLN-' || to_char(nextval('plan_no'), 'FM9999999000');
+    insert into plans (id, department_id, year, created_by, project_id) values (v_plan_id, x.department_id, x.year, v.submitted_by, x.id);
+    perform submit_plan(v.actor_id, v_plan_id, v_plan);
+  end if;
+  if v_adjust <> '[]' then
+    v_adjust_id := 'ADJ-' || to_char(nextval('adjustment_no'), 'FM9999999000');
+    insert into adjustments (id, department_id, year, created_by, project_id) values (v_adjust_id, x.department_id, x.year, v.submitted_by, x.id);
+    perform submit_adjustment(v.actor_id, v_adjust_id, v_adjust, v_reason);
+  end if;
+
+  update project_requests set status = 'APPROVED', decided_by = a.name, decided_at = now(), note = v_note where id = x.id;
+  update project_request_versions set status = 'APPROVED', decided_by = a.name, decided_at = now(), note = v_note
+  where project_id = x.id and number = v.number;
+  return jsonb_build_object('id', x.id, 'plan', v_plan_id, 'adjustment', v_adjust_id, 'transfers', to_jsonb(v_transfers));
+end $$;
+
 /* ---------- snapshot and sample data ---------- */
 
 create or replace function get_snapshot() returns jsonb
@@ -569,11 +678,11 @@ $$;
 
 /* ---------- privileges ---------- */
 
-revoke all on function sample_data() from public, anon, authenticated, service_role;
+revoke all on function sample_data(), core_insert_transfer(text, text, int, numeric, text, text, text) from public, anon, authenticated, service_role;
 do $$
 declare
   f record;
-  api text[] := array['create_project', 'save_project', 'delete_project', 'submit_project'];
+  api text[] := array['create_project', 'save_project', 'delete_project', 'submit_project', 'return_project', 'approve_project'];
 begin
   for f in select oid::regprocedure as sig, proname from pg_proc
     where pronamespace = 'public'::regnamespace and (proname = any (api) or starts_with(proname, 'project_')) loop

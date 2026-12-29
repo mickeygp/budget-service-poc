@@ -35,6 +35,8 @@ export const FUNCTIONS = {
   save_project: ['p_actor', 'p_project', 'p_head', 'p_lines'],
   delete_project: ['p_actor', 'p_project'],
   submit_project: ['p_actor', 'p_project', 'p_head', 'p_lines'],
+  return_project: ['p_actor', 'p_project', 'p_note'],
+  approve_project: ['p_actor', 'p_project', 'p_version', 'p_note'],
   prepare_year: ['p_actor', 'p_year', 'p_amounts', 'p_end'],
   save_attribute: ['p_actor', 'p_key', 'p_definition'],
   remove_attribute: ['p_actor', 'p_key'],
