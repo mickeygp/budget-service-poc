@@ -11,11 +11,11 @@ const norm = (name) => (name || '').trim().toLowerCase();
 const cents = (n) => Math.round(n * 100) / 100;
 const sum = (xs, f) => cents(xs.reduce((a, x) => a + (f(x) || 0), 0));
 
-// The change of an amount, as typed or pasted. Only a leading minus counts.
+// The change of an amount, as typed or pasted. A minus counts wherever it is, and so do brackets: (50,000).
 export function parseSigned(text) {
   const s = String(text ?? '').trim(),
     n = Number(s.replace(/[^0-9]/g, ''));
-  return n && /^[-−]/.test(s) ? -n : n;
+  return n && /[-−–]|^\(.*\)$/.test(s) ? -n : n;
 }
 
 export const margin = (head) => (head.proj == null || head.cost == null ? null : cents(head.proj - head.cost));

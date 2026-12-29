@@ -208,6 +208,13 @@ begin
       elsif v_name = any (names) or exists (select 1 from budgets where company_id = co.id and lower(btrim(name)) = v_name) then
         perform fail('NAME_TAKEN', co.name || ' already has a budget with the name ' || btrim(l ->> 'name'));
       end if;
+      select p.id into other from plans p
+      join departments d on d.id = p.department_id and d.company_id = co.id
+      cross join lateral jsonb_array_elements(p.lines) x
+      where p.status = 'SUBMITTED' and coalesce(x ->> 'b', '') = '' and lower(btrim(x ->> 'name')) = v_name limit 1;
+      if other is not null then
+        perform fail('IN_USE', btrim(l ->> 'name') || ' is already in ' || other || ', which is not decided yet');
+      end if;
       names := names || v_name;
       continue;
     end if;
@@ -239,15 +246,16 @@ begin
         if v_amt < 0 then
           perform fail('INVALID', v_name || ' has no amount in ' || p_year);
         end if;
-        select p.id into other from plans p
-        where p.year = p_year and p.status = 'SUBMITTED' and v_b = any (plan_budget_ids(p.lines)) limit 1;
       else
         if (select amount from budget_balance(v_b, p_year)) + v_amt <= 0 then
           perform fail('INVALID', 'The new amount of ' || v_name || ' must be more than 0');
         end if;
-        select a.id into other from adjustments a
-        where a.year = p_year and a.status = 'SUBMITTED' and v_b = any (plan_budget_ids(a.lines)) limit 1;
       end if;
+      -- Both kinds: a plan sets the whole amount, so it would undo a change that is applied before it.
+      select r.id into other from (
+        select id, year, status, lines from plans union all select id, year, status, lines from adjustments
+      ) r
+      where r.year = p_year and r.status = 'SUBMITTED' and v_b = any (plan_budget_ids(r.lines)) limit 1;
       if other is not null then
         perform fail('IN_USE', v_name || ' is already in ' || other || ', which is not decided yet');
       end if;
@@ -421,6 +429,10 @@ begin
   v_reason := x.id || ': ' || (x.head ->> 'title');
   for l in select e from jsonb_array_elements(x.lines) with ordinality t (e, i) order by i loop
     v_why := v_reason || case when l ->> 'note' <> '' then '. ' || (l ->> 'note') else '' end;
+    -- A reason has at most 500 characters. The project keeps the whole note.
+    if length(v_why) > 500 then
+      v_why := left(v_why, 499) || '…';
+    end if;
     if l ->> 'act' = 'NEW' then
       v_plan := v_plan || jsonb_build_array((l - 'act' - 'note') || jsonb_build_object('reason', v_why));
     elsif l ->> 'act' = 'CHANGE' and project_in_plan(l ->> 'b', x.year) then

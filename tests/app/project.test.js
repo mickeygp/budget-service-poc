@@ -87,3 +87,7 @@ test('follow-ups show what was asked and what it is now', () => {
     ['TRF-1', 'Transfer', 100000, 0],
   ]);
 });
+
+test('every common way to write a negative amount is a reduction', () => {
+  expect(['(50,000)', '–50,000', '50,000-', '+-50,000', ' ( 50,000 ) '].map(parseSigned)).toEqual(Array(5).fill(-50000));
+});

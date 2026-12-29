@@ -141,13 +141,13 @@ USE       {id, act, b, amt, note}                  reserves nothing
 ```
 
 - `save_project` accepts unfinished lines and an empty header. It keeps only the fields of the line's own action.
-- `submit_project` and `approve_project` run the same checks: every budget belongs to the department (`budget_in_department()`), new names are free, a budget is not in another plan or adjustment that waits for approval, a budget does not both give and receive, and everything a budget gives (reductions and transfers out together) fits in its available amount. More than the available amount in a `USE` line is not an error.
+- `submit_project` and `approve_project` run the same checks: every budget belongs to the department (`budget_in_department()`), new names are free, a budget that changes is not in a plan or adjustment of that year that waits for approval, a new name is not in a plan of the company that waits, a budget does not both give and receive, and everything a budget gives (reductions and transfers out together) fits in its available amount. More than the available amount in a `USE` line is not an error.
 - `approve_project` needs the latest version (`STALE` otherwise). It writes no ledger entry. In one transaction it creates, in the name of the manager who sent the project:
   - one plan (`SUBMITTED`) from the `NEW` lines and the `CHANGE` lines of budgets without a base amount in that year,
   - one adjustment (`SUBMITTED`) from the other `CHANGE` lines,
   - one transfer (`PENDING_APPROVAL`) per `TRANSFER` line.
   `plan` and `adjustment` are null and `transfers` is empty when there is nothing to create. If one check fails, nothing is created and the project stays `SUBMITTED`.
-- The reason of what it creates is `PRJ-001: Title`, with the note of the line. Those requests then follow their own flow and do not change the status of the project.
+- The reason of what it creates is `PRJ-001: Title`, with the note of the line, cut at 500 characters. Those requests then follow their own flow and do not change the status of the project.
 - `plans`, `adjs` and `transfers` in the snapshot have `prj`, the project ID, when a project created them.
 - `create_transfer` is still for Accounting only. A manager gets a transfer only through a project.
 

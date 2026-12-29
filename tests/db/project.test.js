@@ -333,3 +333,38 @@ test('a returned follow-up plan stays linked when it is sent again', async () =>
   });
   expect((await t.snap()).plans.find((x) => x.id === plan)).toMatchObject({ prj: id, st: 'SUBMITTED', vers: [{}, {}] });
 });
+
+test('the longest title and note can still be approved', async () => {
+  const id = await make(),
+    long = { note: 'n'.repeat(500) };
+  await t.rpc(
+    'submit_project',
+    args(
+      id,
+      { ...head, title: 'T'.repeat(200) },
+      lines.map((l) => ({ ...l, ...long })),
+    ),
+  );
+  const { plan } = await t.rpc('approve_project', { p_actor: 'approver', p_project: id, p_version: 1, p_note: '' });
+  const { reason } = (await t.snap()).plans.find((p) => p.id === plan).lines[0];
+  expect(reason.length).toBe(500);
+  expect(reason).toStartWith(id + ': TTT');
+  expect(reason).toEndWith('n…');
+});
+
+test('a budget or a new name in a plan that waits cannot be asked for again', async () => {
+  const plan = await t.rpc('create_plan', { ...mkt, p_company: 'Company A', p_year: 2026, p_lines: J([]) });
+  await t.rpc('submit_plan', {
+    ...mkt,
+    p_plan: plan.id,
+    p_lines: J([
+      { id: 1, b: LAUNCH, amt: 950000, reason: '' },
+      { id: 2, name: 'Songkran event', cat: '', amt: 1000, reason: 'New' },
+    ]),
+  });
+  const id = await make();
+  await refused('submit_project', args(id, head, [lines[1]]), 'IN_USE');
+  await refused('submit_project', args(id, head, [{ ...lines[0], name: ' songkran EVENT ' }]), 'IN_USE');
+  await t.rpc('return_plan', { ...acc, p_plan: plan.id, p_note: 'x' });
+  expect(await t.rpc('submit_project', args(id, head, lines))).toEqual({ id, version: 1 });
+});

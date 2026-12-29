@@ -342,7 +342,7 @@ function EditLines({ s }) {
                   <div style={{ color: '#744300', fontSize: '12.5px', whiteSpace: 'normal' }}>{r.warn}</div>
                 </td>
                 <td>
-                  <input className="f" aria-label="Note" value={r.note} onChange={r.setNote} />
+                  <input className="f" aria-label="Note" maxLength={500} value={r.note} onChange={r.setNote} />
                 </td>
                 <td>{r.creates}</td>
                 <td>
