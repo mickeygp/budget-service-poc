@@ -4,7 +4,7 @@ import React from 'react';
 import { callDatabase } from './server/actions.js';
 import { downloadSummary } from './export.js';
 import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo, windowOf } from './replay.js';
-import { ACTIONS, margin, projectErrors, projectTotals, targetOf } from './project.js';
+import { ACTIONS, followUps, margin, projectErrors, projectTotals, targetOf } from './project.js';
 import { mergeSnapshot } from './snapshot.js';
 import { REQUESTERS, TYPES } from './sources.js';
 import { isPool, poolOf, poolTotals, splitCheck, splitNet } from './split.js';
@@ -314,10 +314,19 @@ export default class BudgetApp extends React.Component {
         .sort((a, b) => a - b),
       live = (b, yy) => !b.last || b.last >= yy;
 
+    // The project that a request comes from, with a way to open it for those who may.
+    const projectOf = (x) => {
+      const from = x && x.prj && S.projects.find((k) => k.id === x.prj);
+      if (!from) return undefined;
+      const text = from.id + ' ' + from.head.title;
+      return allow.project && (role !== 'manager' || mine(from)) ? { text, open: () => go('project', { pqId: from.id }) } : { text };
+    };
+
     /* inbox */
     const reqs = [
       ...S.resv.filter((r) => r.st === 'PENDING_APPROVAL').map((r) => ({ type: 'over', o: r })),
       ...S.transfers.filter((r) => r.st === 'PENDING_APPROVAL').map((r) => ({ type: 'transfer', o: r })),
+      ...S.projects.filter((r) => r.st === 'SUBMITTED').map((r) => ({ type: 'project', o: r })),
     ].sort((a, b) => (a.o.at < b.o.at ? -1 : 1));
     const needs = S.resv.filter((r) => r.st === 'PENDING_APPROVAL' && r.wait);
 
@@ -913,7 +922,7 @@ export default class BudgetApp extends React.Component {
 
     /* approval drawer */
     const oid = S.openId ?? p.open ?? '',
-      cur = scr === 'approval' && reqs.find((r) => r.o.id === oid);
+      cur = scr === 'approval' && reqs.find((r) => r.o.id === oid && r.type !== 'project');
     const atype = S.atype || '';
     let dr = { show: false, lines: [] };
     if (cur) {
@@ -989,6 +998,7 @@ export default class BudgetApp extends React.Component {
           ...base,
           kind: 'Transfer',
           cls: 'blue',
+          project: projectOf(o),
           title: 'Transfer ' + fmt(o.amt) + ' THB',
           sub: o.id + ' · ' + coOf(o.from) + ' · ' + o.y,
           ref: o.reason,
@@ -1439,6 +1449,7 @@ export default class BudgetApp extends React.Component {
               y: String(t.y),
               amt: fmt(t.amt),
               reason: t.reason,
+              project: projectOf(t),
               st: t.st === 'SPLIT' ? 'Split' : t.st,
               cls: STC[t.st],
               dBy: t.dBy ? 'by ' + t.dBy : '',
@@ -1700,6 +1711,7 @@ export default class BudgetApp extends React.Component {
         .map((x) => ({
           id: x.id,
           ver: vName(x),
+          project: projectOf(x),
           y: String(x.y),
           dept: dn(x.dept, x.co),
           by: x.by,
@@ -1757,6 +1769,7 @@ export default class BudgetApp extends React.Component {
       },
       back: () => go('plan', { plId: '' }),
       id: PL ? PL.id : '',
+      project: projectOf(PL),
       y: PL ? String(PL.y) : '',
       prev: PL ? String(PL.y - 1) : '',
       dept: PL ? PL.dept : '',
@@ -2043,6 +2056,7 @@ export default class BudgetApp extends React.Component {
           return {
             id: x.id,
             ver: vName(x),
+            project: projectOf(x),
             y: String(x.y),
             dept: dn(x.dept, x.co),
             by: x.by,
@@ -2065,6 +2079,7 @@ export default class BudgetApp extends React.Component {
       empty: !adAll.length,
       back: () => go('adjust', { adId: '' }),
       id: AJ ? AJ.id : '',
+      project: projectOf(AJ),
       y: AJ ? String(AJ.y) : '',
       dept: AJ ? AJ.dept : '',
       co: AJ ? AJ.co : '',
@@ -2370,6 +2385,30 @@ export default class BudgetApp extends React.Component {
             remove: () => up({ lines: PQ.lines.filter((x) => x.id !== l.id) }),
           };
         }),
+        created: followUps(S, PQ).map((c) => {
+          const show = c.kind === 'Transfer' ? fmt : signed,
+            color = (n) => (c.kind === 'Transfer' ? '#15222D' : chg(n));
+          const open =
+            c.kind === 'Plan' && allow.plan
+              ? () => go('plan', { plId: c.id })
+              : c.kind === 'Adjust' && allow.adjust
+                ? () => go('adjust', { adId: c.id })
+                : c.kind === 'Transfer' && allow.transfer
+                  ? () => go('transfer')
+                  : c.kind === 'Transfer' && allow.approval && c.st === 'PENDING_APPROVAL'
+                    ? () => go('approval', { openId: c.id })
+                    : undefined;
+          const amounts = (x) => ({ asked: show(x.asked), askedC: color(x.asked), now: show(x.now), nowC: color(x.now) });
+          return {
+            id: c.id,
+            kind: c.kind,
+            st: c.st,
+            cls: PST[c.st] || STC[c.st],
+            open,
+            ...amounts(c),
+            lines: c.lines.map((l) => ({ name: l.name, ...amounts(l) })),
+          };
+        }),
         add: () =>
           up({ lines: [...PQ.lines, { id: Math.max(0, ...PQ.lines.map((l) => l.id)) + 1, act: 'NEW', ...empty.NEW, amt: 0, note: '' }] }),
         err: S.pqErr || '',
@@ -2396,7 +2435,12 @@ export default class BudgetApp extends React.Component {
           act(
             'return_project',
             { p_project: PQ.id, p_note: note },
-            () => go('project', { pqId: '', toast: PQ.id + ' returned to ' + PQ.by }),
+            () =>
+              go('project', {
+                pqId: '',
+                toast: PQ.id + ' returned to ' + PQ.by,
+                done: [{ id: PQ.id, what: 'Returned project ' + H.title, note }, ...S.done],
+              }),
             errIn('pqErr'),
           );
         },
@@ -2406,7 +2450,11 @@ export default class BudgetApp extends React.Component {
             { p_project: PQ.id, p_version: PQ.vers.length, p_note: S.pqNote || '' },
             ({ id, plan, adjustment, transfers }) => {
               const made = [plan, adjustment, ...transfers].filter(Boolean);
-              go('project', { pqId: id, toast: id + ' approved' + (made.length ? '. Created ' + made.join(', ') : '') });
+              go('project', {
+                pqId: id,
+                toast: id + ' approved' + (made.length ? '. Created ' + made.join(', ') : ''),
+                done: [{ id, what: 'Approved project ' + H.title, note: S.pqNote || '' }, ...S.done],
+              });
             },
             errIn('pqErr'),
           ),
@@ -2414,21 +2462,52 @@ export default class BudgetApp extends React.Component {
     };
     const pq = PQ ? projectPage() : pqList;
 
-    /* versions of a plan or an adjustment */
-    const VO = PL || AJ,
+    /* versions of a plan, an adjustment or a project */
+    const VO = PL || AJ || PQ,
+      vIsProject = VO === PQ && !!PQ,
       vIsPlan = !!PL,
-      vEdit = !!VO && (plMode === 'edit' || adMode === 'edit'),
+      vKind = PL ? 'plans' : AJ ? 'adjs' : 'projects',
+      vEdit = !!VO && (plMode === 'edit' || adMode === 'edit' || pqMode === 'edit'),
       vers = VO ? VO.vers || [] : [];
     const vAll = [
-      ...vers.map((v) => ({ key: String(v.n), t: 'v' + v.n, lines: v.lines, reason: v.reason })),
-      ...(vEdit && vers.length ? [{ key: 'draft', t: 'Current draft', lines: VO.lines, reason: VO.reason || '' }] : []),
+      ...vers.map((v) => ({ key: String(v.n), t: 'v' + v.n, lines: v.lines, reason: v.reason, head: v.head })),
+      ...(vEdit && vers.length ? [{ key: 'draft', t: 'Current draft', lines: VO.lines, reason: VO.reason || '', head: VO.head }] : []),
     ];
     const vR = vAll.find((v) => v.key === S.vcR) || vAll[vAll.length - 1],
       vL = vAll.find((v) => v.key === S.vcL && v !== vR) || vAll[Math.max(0, vAll.indexOf(vR) - 1)];
-    const vVal = (l) => (vIsPlan ? l.amt : l.amt - (l.from ?? this.bal(l.b, VO.y).al)),
-      vShow = vIsPlan ? fmt : signed,
-      vKey = (l) => (vIsPlan ? l.id : l.b),
-      vLabel = (l) => (l.b && !l.wasNew ? (real(l.b) || {}).name : l.name) || 'Unnamed budget';
+    const vVal = (l) => (vIsPlan || vIsProject ? l.amt : l.amt - (l.from ?? this.bal(l.b, VO.y).al)),
+      vShow = vIsPlan || vIsProject ? fmt : signed,
+      vKey = (l) => (vIsPlan || vIsProject ? l.id : l.b),
+      vBudget = (id) => (real(id) || {}).name || 'no budget',
+      vLabel = (l) =>
+        l.act === 'TRANSFER'
+          ? vBudget(l.b) + ' from ' + vBudget(l.from)
+          : (l.b && !l.wasNew ? (real(l.b) || {}).name : l.name) || 'Unnamed budget';
+    const vTotal = (v) => (vIsProject ? fmt(projectTotals(v.lines).uses) : vShow(v.lines.reduce((a, l) => a + vVal(l), 0)));
+    // What changed in the action and the budgets of a project line.
+    const vMoved = (a, b) =>
+      !vIsProject
+        ? []
+        : [
+            ['Action', (l) => ACTIONS.find(([k]) => k === l.act)[1]],
+            ['Budget', (l) => (l.act === 'NEW' ? '' : vBudget(l.b))],
+            ['From', (l) => (l.act === 'TRANSFER' ? vBudget(l.from) : '')],
+          ]
+            .filter(([, f]) => f(a) !== f(b))
+            .map(([n, f]) => n + ': ' + (f(a) || 'empty') + ' → ' + (f(b) || 'empty'));
+    const vHead = (a, b) =>
+      [
+        ['title', 'Title'],
+        ['desc', 'Description'],
+        ['start', 'Start date'],
+        ['end', 'End date'],
+        ['proj', 'Projection'],
+        ['cost', 'Cost'],
+      ]
+        .map(([k, n]) => [n, ...[a, b].map((h) => (typeof h[k] === 'number' ? fmt(h[k]) : h[k] || 'empty'))])
+        .filter(([, x, y]) => x !== y)
+        .map(([n, x, y]) => n + ': ' + x + ' → ' + y)
+        .join('. ');
     const vDiff =
       !vL || vL === vR
         ? []
@@ -2447,7 +2526,8 @@ export default class BudgetApp extends React.Component {
                     .filter(([f]) => (a[f] || '') !== (b[f] || '') && !(f === 'name' && a.b !== b.b))
                     .map(([f, n]) => n + ': ' + (a[f] || 'empty') + ' → ' + (b[f] || 'empty'))
                     .concat(
-                      vIsPlan && !a.b && !b.b && typeName(a.type) !== typeName(b.type)
+                      vMoved(a, b),
+                      (vIsPlan || vIsProject) && !a.b && !b.b && a.act === b.act && typeName(a.type) !== typeName(b.type)
                         ? 'Type: ' + typeName(a.type) + ' → ' + typeName(b.type)
                         : [],
                     )
@@ -2470,7 +2550,7 @@ export default class BudgetApp extends React.Component {
       vRestorable = vEdit && !!vL && vL.key !== 'draft';
     const vc = {
       on: vers.length > 0,
-      totLabel: vIsPlan ? 'Requested' : 'Net change',
+      totLabel: vIsProject ? 'Project uses' : vIsPlan ? 'Requested' : 'Net change',
       canCmp: vAll.length > 1,
       rows: vers
         .slice()
@@ -2480,10 +2560,10 @@ export default class BudgetApp extends React.Component {
           at: v.at,
           by: v.by,
           n: String(v.lines.length),
-          tot: vShow(v.lines.reduce((a, l) => a + vVal(l), 0)),
+          tot: vTotal(v),
           st: v.st,
           cls: PST[v.st],
-          out: v.dBy ? 'by ' + v.dBy + ', ' + v.dAt : 'Waiting for Accounting',
+          out: v.dBy ? 'by ' + v.dBy + ', ' + v.dAt : vIsProject ? 'Waiting for the Approver' : 'Waiting for Accounting',
           note: v.note || '',
         })),
       lefts: vAll.filter((v) => v !== vR).map((v) => ({ v: v.key, t: v.t })),
@@ -2506,28 +2586,36 @@ export default class BudgetApp extends React.Component {
             .filter(([t]) => vCount(t))
             .map(([t, w]) => vCount(t) + ' ' + w)
             .join(', ') + (vDiff.length - vCh.length ? ', ' + (vDiff.length - vCh.length) + ' the same' : ''),
-      reason: vL && vR && !vIsPlan && vL.reason !== vR.reason ? 'Reason: ' + (vL.reason || 'empty') + ' → ' + (vR.reason || 'empty') : '',
+      reason: vIsProject
+        ? vL && vR && vL !== vR
+          ? vHead(vL.head, vR.head)
+          : ''
+        : vL && vR && !vIsPlan && vL.reason !== vR.reason
+          ? 'Reason: ' + (vL.reason || 'empty') + ' → ' + (vR.reason || 'empty')
+          : '',
       canRestore: vRestorable,
       ask: vRestorable && !!S.vcAsk,
       askNo: () => set({ vcAsk: false }),
       restoreCta: !vRestorable ? '' : S.vcAsk ? 'Yes, replace my draft with ' + vL.t : 'Restore ' + vL.t,
       restore: () => {
         if (!S.vcAsk) return set({ vcAsk: true });
-        const back = {
-            lines: vL.lines.map(({ from, ok, appr, done, cost, ...l }) =>
-              vIsPlan ? l : { ...l, amt: this.bal(l.b, VO.y).al + (l.amt - from) },
-            ),
-            ...(vIsPlan ? {} : { reason: vL.reason }),
-          },
+        const back = vIsProject
+            ? { head: vL.head, lines: vL.lines }
+            : {
+                lines: vL.lines.map(({ from, ok, appr, done, cost, ...l }) =>
+                  vIsPlan ? l : { ...l, amt: this.bal(l.b, VO.y).al + (l.amt - from) },
+                ),
+                ...(vIsPlan ? {} : { reason: vL.reason }),
+              },
           f = (x) => (x.id === VO.id ? { ...x, ...back } : x);
         set({
-          ...(vIsPlan ? { plans: S.plans.map(f) } : { adjs: S.adjs.map(f) }),
+          [vKind]: S[vKind].map(f),
           vcAsk: false,
           vcL: '',
           vcR: '',
           toast: VO.id + ': draft replaced with ' + vL.t,
         });
-        this.touch(vIsPlan ? 'plans' : 'adjs', VO.id, roleId);
+        this.touch(vKind, VO.id, roleId);
       },
     };
 
@@ -2940,6 +3028,7 @@ export default class BudgetApp extends React.Component {
       },
       transfers: tShow.map((t) => ({
         ...t,
+        project: projectOf(t),
         co: coOf(t.from),
         moved: t.st === 'APPROVED',
         outA: fmt(-t.amt),
@@ -2953,18 +3042,33 @@ export default class BudgetApp extends React.Component {
       setAtype: ev('atype'),
       inbox: reqs
         .filter((r) => !atype || r.type === atype)
-        .map(({ type, o }) => ({
-          id: o.id,
-          kind: type === 'over' ? 'Over budget' : 'Transfer',
-          cls: type === 'over' ? 'amber' : 'blue',
-          name: type === 'over' ? byId(o.b).name : byId(o.to).name,
-          sub: type === 'over' ? coOf(o.b) + ' · ' + o.y : 'from ' + nm(o.from) + ' · ' + coOf(o.to) + ' · ' + o.y,
-          by: o.by,
-          at: o.at,
-          amt: fmt(type === 'over' ? o.over : o.amt),
-          wait: !!o.wait,
-          open: () => set({ openId: o.id, note: '', dErr: '', toast: '' }),
-        })),
+        .map(({ type, o }) =>
+          type === 'project'
+            ? {
+                id: o.id,
+                kind: 'Project',
+                cls: 'green',
+                name: o.head.title,
+                sub: dn(o.dept, o.co) + ' · ' + o.y,
+                by: o.by,
+                at: o.at,
+                amt: fmt(projectTotals(o.lines).uses),
+                wait: false,
+                open: () => go('project', { pqId: o.id }),
+              }
+            : {
+                id: o.id,
+                kind: type === 'over' ? 'Over budget' : 'Transfer',
+                cls: type === 'over' ? 'amber' : 'blue',
+                name: type === 'over' ? byId(o.b).name : byId(o.to).name,
+                sub: type === 'over' ? coOf(o.b) + ' · ' + o.y : 'from ' + nm(o.from) + ' · ' + coOf(o.to) + ' · ' + o.y,
+                by: o.by,
+                at: o.at,
+                amt: fmt(type === 'over' ? o.over : o.amt),
+                wait: !!o.wait,
+                open: () => set({ openId: o.id, note: '', dErr: '', toast: '' }),
+              },
+        ),
       inboxEmpty: !reqs.some((r) => !atype || r.type === atype),
       done: S.done,
       hasDone: S.done.length > 0,

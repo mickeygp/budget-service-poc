@@ -453,6 +453,94 @@ function Totals({ t }) {
   );
 }
 
+// Names the project that a plan, an adjustment or a transfer comes from.
+export function ProjectBadge({ p }) {
+  if (!p) return null;
+  const style = { fontSize: '12.5px', fontFamily: 'inherit', padding: '2px 0', whiteSpace: 'normal', overflowWrap: 'anywhere' };
+  return (
+    <div>
+      {p.open ? (
+        <button className="l" onClick={p.open} style={style}>
+          {p.text}
+        </button>
+      ) : (
+        <span style={style}>{p.text}</span>
+      )}
+    </div>
+  );
+}
+
+function Created({ rows }) {
+  return (
+    <section style={card} aria-label="Created requests">
+      <h2 style={{ margin: '0', fontSize: '18px', fontWeight: '600' }}>Created requests</h2>
+      {rows.length ? (
+        <div style={{ overflowX: 'auto' }}>
+          <table className="t" style={{ minWidth: '760px' }}>
+            <thead>
+              <tr>
+                <th scope="col">Request</th>
+                <th scope="col">Type</th>
+                <th scope="col">Budgets</th>
+                <th scope="col">Status</th>
+                <th scope="col" className="n">
+                  Requested
+                </th>
+                <th scope="col" className="n">
+                  Now
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <th scope="row" className="m">
+                    {r.open ? (
+                      <button className="l" onClick={r.open} style={{ fontFamily: 'inherit' }}>
+                        {r.id}
+                      </button>
+                    ) : (
+                      r.id
+                    )}
+                  </th>
+                  <td>{r.kind}</td>
+                  <td>
+                    <details>
+                      <summary style={{ cursor: 'pointer' }}>{r.lines.length === 1 ? '1 budget' : r.lines.length + ' budgets'}</summary>
+                      {r.lines.map((l, i) => (
+                        <div key={i} style={{ fontSize: '13px' }}>
+                          {l.name}: <span style={{ color: l.askedC }}>{l.asked}</span>
+                          {l.now !== l.asked ? (
+                            <>
+                              {' → '}
+                              <span style={{ color: l.nowC }}>{l.now}</span>
+                            </>
+                          ) : null}
+                        </div>
+                      ))}
+                    </details>
+                  </td>
+                  <td>
+                    <span className={`c ${r.cls}`}>{r.st}</span>
+                  </td>
+                  <td className="n" style={{ color: r.askedC }}>
+                    {r.asked}
+                  </td>
+                  <td className="n" style={{ fontWeight: '600', color: r.nowC }}>
+                    {r.now}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div>This project only uses money that is already in its budgets, so nothing was created.</div>
+      )}
+    </section>
+  );
+}
+
 // All the budget of one project in one request. s: the "pq" part of the view model in BudgetApp.jsx.
 export default function ProjectRequest({ s }) {
   if (s.mode === 'list') return <List s={s} />;
@@ -480,6 +568,7 @@ export default function ProjectRequest({ s }) {
       ) : null}
       {edit ? <HeadForm s={s} /> : <HeadView s={s} />}
       {edit ? <EditLines s={s} /> : <ViewLines s={s} />}
+      {s.st === 'APPROVED' ? <Created rows={s.created} /> : null}
       <section aria-label="Summary" style={card}>
         <Totals t={s.totals} />
         {s.mode === 'review' ? (
