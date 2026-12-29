@@ -59,6 +59,8 @@ Consumer systems ──► Budget Service ──► Adapter ──► D365BC / P
 | Transfer | ย้ายเงินระหว่าง budget |
 | Pool | งบที่กันเงินก้อนไว้ก่อนโดยยังไม่มี G/L account ใช้หรือจองไม่ได้จนกว่าจะ Split |
 | Split | แตกเงินจาก Pool เป็นงบ Standard ที่สร้างใหม่ |
+| Project Request | คำขอ budget ทั้งหมดของ project หนึ่งในใบเดียว (`PRJ-…`) เป็นคำขอ ไม่ใช่ attribute ของ budget |
+| Project uses | ยอดที่ project จะใช้: เงินใหม่ + เงินที่ย้ายมา + เงินที่มีอยู่แล้วในงบ |
 | **Owner** | **คน แผนก หรือ company ที่ "ใช้" งบได้** ไม่ใช่คนที่สร้างหรือดูแลงบ |
 
 ## 4. Domain model
@@ -74,6 +76,9 @@ Transfer            from, to, year, amount, reason, status, decision
 Split               pool, year, note, lines[] (งบใหม่ + ยอด)
 Plan                company, department, year, lines[], versions[], status
 Adjustment          company, department, year, reason, lines[], versions[], status
+ProjectRequest      company, department, year, head{title, description, start, end, projection, cost},
+                    lines[] (NEW | CHANGE | TRANSFER | USE), versions[], status
+                    Plan, Adjustment และ Transfer ที่มาจาก project เก็บ projectId
 FiscalYear          year, status OPEN | CLOSING | CLOSED
 AttributeDefinition key, type list | text, options[], isDefault
 GLAccount           companyId, source, code, name
@@ -112,6 +117,7 @@ Available = Amount − Reserved − Consumed
 - Owner เป็น person, department หรือ company และมีได้หลายราย ส่วน level จะเพิ่มทีหลัง **[ยืนยัน]**
 - คนที่ไม่ใช่ owner ต้อง**มองไม่เห็น** budget นั้นตอนขอใช้งบ **[ยืนยัน]**
 - Default attributes: `category`, `costType` (ตัด `department` และ `project` ออกแล้ว ห้ามเพิ่มกลับ) เพิ่มเองได้ในเมนู **Attributes** ที่แยกออกมา ไม่ใช่ในฟอร์ม budget **[ยืนยัน]**
+- Project Request ไม่ใช่เหตุผลให้เพิ่ม attribute `project` กลับมา ดูว่าใบไหนมาจาก project ไหนจาก `projectId` ของใบ
 - Attributes ไม่ required ใส่ทีหลังได้ แม้งบถูกใช้แล้ว **[ยืนยัน]**
 - Accounting ดูแลตัวเลือกของ `category` เอง
 - ลบ option หรือ attribute ที่ถูกใช้อยู่ไม่ได้ **[สมมติ]**
@@ -120,16 +126,18 @@ Available = Amount − Reserved − Consumed
 
 | Role | เห็นข้อมูล | ทำได้ |
 |---|---|---|
-| Accounting | ทุก company | สร้าง/แก้ budget, เปลี่ยนยอด, Split Pool, transfer, approve Plan/Adjust, ปิดปี, จัดการ Attributes |
-| Manager | แผนกที่ดูแล | สร้าง Plan และ Adjust, ดู list และ history |
+| Accounting | ทุก company | สร้าง/แก้ budget, เปลี่ยนยอด, Split Pool, transfer, approve Plan/Adjust, ปิดปี, จัดการ Attributes, อ่าน Project Request ที่ส่งแล้ว |
+| Manager | แผนกที่ดูแล | สร้าง Project Request, Plan และ Adjust, ดู list และ history |
 | Budget Owner | งบที่ตัวเองใช้ได้ | ดู list และ history, ใช้งบผ่านระบบต้นทาง |
-| Approver | ทุก company | approve การใช้เกินงบและ transfer |
+| Approver | ทุก company | approve Project Request, การใช้เกินงบ และ transfer |
 | Viewer / Auditor | ทุก company | อ่านอย่างเดียว |
 
 - **เฉพาะ Accounting ที่สร้าง budget ได้ [ยืนยัน]** Manager ทำได้แค่ส่งคำขอ
 - Manager 1 คนดูแลได้หลาย company **[ยืนยัน]** ให้เก็บ scope เป็นรายการ `(company, department)`
 - **งบเป็นของแผนกไหนดูจาก owner [ยืนยัน]:** Manager เห็นและขอ Plan/Adjust งบที่มี owner เป็นแผนกที่ดูแล หรือเป็นคนในแผนกนั้น งบที่มี owner หลายแผนก ทุก Manager ที่เกี่ยวข้องทำได้ ส่วนงบที่ owner เป็น company อย่างเดียวไม่ขึ้นกับ Manager คนใด
 - งบของ company อื่นที่แผนกเป็น owner ไม่นับเป็นงบของ Manager แผนกนั้น **[สมมติ]**
+- Manager ขอ transfer ได้ผ่าน Project Request เท่านั้น และเฉพาะงบของแผนกตัวเองทั้งต้นทางและปลายทาง **[ยืนยัน]**
+- Budget Owner และ Viewer ไม่เห็นเมนู Project Request **[สมมติ]**
 - Marketing Manager กับ IT Manager ใน POC มีไว้สลับดู ของจริงใช้ role `Manager` ตัวเดียวกับ scope
 - Approval ผูกกับ role ไม่ผูกกับคน **[ยืนยัน]** คนขอกับคน approve ต้องแยกกัน
 
@@ -180,6 +188,26 @@ Available = Amount − Reserved − Consumed
 - เงินที่งบได้จาก Split นับเป็นยอดตั้งต้นของงบนั้น ตอนเปลี่ยนยอดและ Adjust จึงแก้จากยอดนี้ได้ **[สมมติ]**
 - ยังไม่มีการยกเลิก Split ถ้าแตกผิดให้ใช้ Transfer ย้ายกลับ
 
+### Project Request (ขอ budget ทั้ง project ในใบเดียว)
+
+```text
+Manager ส่ง PRJ-001 ──► Approver approve (ยอดเงินยังไม่เปลี่ยน)
+                          ├─► Plan      SUBMITTED         → Accounting
+                          ├─► Adjust    SUBMITTED         → Accounting
+                          └─► Transfer  PENDING_APPROVAL  → Approver
+```
+
+- **Approver** เป็นคน approve project แล้วระบบสร้างใบต่อให้ ยอดเปลี่ยนเมื่อใบเหล่านั้นถูก approve ตาม flow เดิม **[ยืนยัน]**
+- 1 ใบต่อ 1 ปี **[ยืนยัน]**, 1 company และ 1 department **[สมมติ]**
+- ใบเดียวมีรายการเดียว แต่ละแถวเลือก action **[ยืนยัน]:** New budget → Plan, Change amount → Adjust (หรือ Plan ถ้างบยังไม่มียอดตั้งต้นในปีนั้น), Transfer in → Transfer 1 ใบต่อแถว, Use as is → ไม่สร้างใบ
+- Title และ description บังคับตอนส่ง ส่วน projection, cost และ margin เป็นข้อมูลประกอบ ไม่มีผลกับยอดหรือการเช็ก **[ยืนยัน]**
+- Use as is ไม่ได้กันเงิน เกิน Available ได้แต่เตือน และเลือก Pool ไม่ได้ **[สมมติ]**
+- ในใบเดียวกัน งบหนึ่งเป็นฝ่ายรับหรือฝ่ายให้เงินได้อย่างเดียว และยอดที่ให้รวมกันต้องไม่เกิน Available **[สมมติ]**
+- Approve ทั้งใบหรือส่งกลับพร้อม comment เท่านั้น ไม่มี reject แบบปิดถาวร **[สมมติ]**
+- เช็กซ้ำตอน approve ถ้ามี 1 รายการไม่ผ่าน จะไม่มีใบใดถูกสร้าง **[สมมติ]**
+- ใบที่สร้างแล้วแก้ ส่งกลับ และส่งใหม่ได้ตามปกติ หน้า project แสดงยอดที่ขอคู่กับยอดล่าสุด และผลของใบไม่เปลี่ยนสถานะ project **[สมมติ]**
+- สถานะและ version ใช้แบบเดียวกับ Plan และ Adjust โดย version เก็บหัวใบด้วย
+
 ### Plan budget (ขอหลายงบสำหรับปีหน้า)
 
 - Manager สร้างคำขอหลาย budget ในใบเดียว → Accounting approve → ระบบสร้าง budget จริงและตั้งยอด **[ยืนยัน]**
@@ -203,7 +231,7 @@ Available = Amount − Reserved − Consumed
 
 ### Transfer
 
-- Accounting สร้าง → Approver อนุมัติ → เงินจึงย้าย (`TRANSFER_OUT` + `TRANSFER_IN` ต้องสำเร็จพร้อมกัน)
+- Accounting สร้าง หรือมาจาก Project Request ที่ approve แล้ว → Approver อนุมัติ → เงินจึงย้าย (`TRANSFER_OUT` + `TRANSFER_IN` ต้องสำเร็จพร้อมกัน)
 - ทำได้เฉพาะปีที่ `OPEN`, ใน company เดียวกัน **[สมมติ: เสนอแล้ว ไม่มีการค้าน]** และต้นทางต้องมี Available พอ
 - ข้าม G/L source ใน company เดียวกัน POC อนุญาตไว้ **[เปิด]**
 
@@ -228,6 +256,7 @@ Available = Amount − Reserved − Consumed
 | Budget detail | Overview by year, Ledger, Reservations, Owners & attributes (Pool มี Budgets from this pool แทน Reservations) |
 | Split | แตก Pool เป็นหลายงบ เปิดจากหน้า detail ของ Pool |
 | Create / Edit budget | เลือก type, Company แล้วจึงเลือก source และ G/L account ของ company นั้น (Pool ไม่มี G/L) |
+| Project Request | List, edit, review, view และ Versions หลัง approve มี Created requests ที่บอกสถานะของใบที่สร้าง ใบเหล่านั้นแสดงป้าย project |
 | Plan budget, Adjust budget | List, edit, review, view และ Versions |
 | History | แยก tab **Use** (1 แถวต่อ 1 คำขอ ยอดล่าสุด), **Log** (ทุก action) และ **Transfer** (รวม Split) Use และ Log filter ตาม provider กับ type ได้ |
 | Transfer, Approval inbox, Fiscal year, Prepare next year, Attributes | ตาม flow ด้านบน |
@@ -274,6 +303,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | `src/sources.js` | รายการ provider และ type ที่ใช้ได้ เช็กที่ server ก่อนเรียก database |
 | `src/snapshot.js` | รวมข้อมูลใหม่จาก server กับ draft ที่กำลังพิมพ์ |
 | `src/split.js`, `src/SplitPool.jsx` | การเช็กและยอดของ Pool กับหน้า Split |
+| `src/project.js`, `src/ProjectRequest.jsx` | การเช็กและยอดของ Project Request กับหน้าจอ |
 | `src/replay.js` | ช่วงวันและการตัด ledger ตามวันของ Budget Summary |
 | `src/export.js` | สร้าง file Excel ของ Budget Summary |
 | `src/Summary.jsx`, `src/BudgetTable.jsx` | หน้า Budget Summary และตารางที่ใช้ร่วมกับ Budget list |
@@ -284,9 +314,9 @@ Browser ──► Server Action ──► Postgres function ──► tables
 วิธีอ่าน `BudgetApp.jsx`:
 
 - `bal(budgetId, year, entries?)` คำนวณยอดที่แสดงจาก ledger ส่วน database ใช้ `budget_balance()` ซึ่งเป็นตัวตัดสิน
-- `act(fn, args, after, failed)` เรียก database function และ `touch()` / `flush()` บันทึก draft ของ Plan กับ Adjust อัตโนมัติ
+- `act(fn, args, after, failed)` เรียก database function และ `touch()` / `flush()` บันทึก draft ของ Plan, Adjust และ Project Request อัตโนมัติ
 - `renderVals()` ยาวมาก สร้าง view model ให้ `View` แบ่งด้วย comment เช่น `/* transfer */`
-- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `su` Budget Summary, `us` Try a budget, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal, `sp` Split
+- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `su` Budget Summary, `us` Try a budget, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal, `sp` Split, `pq` Project Request
 - เวลาของรายการใหม่มาจาก database แต่ยังมีเลขปี 2026/2027 hard-code อยู่หลายจุด
 
 ข้อจำกัดที่**ห้ามยกไป production**:
@@ -310,6 +340,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | ไม่มี Company | Company เป็น main data |
 | Budget Owner ขอ transfer ได้ | POC ให้เฉพาะ Accounting **[เปิด]** ว่าจะให้ Owner ขอด้วยไหม |
 | ไม่มี Plan / Adjust | มี พร้อม version control |
+| ไม่มีคำขอระดับ project | มี Project Request ที่สร้าง Plan, Adjust และ Transfer ให้ |
 | ต้องรองรับ multi-currency | งบทุก company เป็น THB แต่รายการใช้จ่ายสกุลอื่นยัง **[เปิด]** |
 
 ที่ยังใช้ตาม doc เดิม: reservation อยู่ใน Budget Service อย่างเดียว ไม่ส่ง commitment ไป ERP, ERP เป็น final source สำหรับ audit, ปล่อย domain event ให้ adapter (แนะนำ outbox pattern), คำขอตั้งต้นจากระบบต้นทางให้ manager ของผู้ขอ approve
