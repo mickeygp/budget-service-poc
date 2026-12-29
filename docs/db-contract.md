@@ -16,6 +16,7 @@ change the server sends back a new snapshot. Behaviour comes from `renderVals()`
 | `supabase/migrations/0006_sample_reservation_dates.sql` | Sample data: RSV-2015 is settled after it is reserved |
 | `supabase/migrations/0007_pool_budgets.sql` | Pools: budgets without a G/L account, and splitting them |
 | `supabase/migrations/0008_usage_source.sql` | Usage from other systems: document type, notes and changing a reserved amount |
+| `supabase/migrations/0009_project_requests.sql` | Project requests, and the plan, adjustment and transfers they create |
 | `tests/db/helper.js` | `freshDb()`: in-memory Postgres with all migrations. Run with `bun run test`. |
 
 ## Rules for every function
@@ -34,7 +35,7 @@ Error codes: `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `NAME_TAKEN`, `LOCKED` (field 
 
 | Function | Returns |
 |---|---|
-| `get_snapshot()` | `{budgets, ledger, resv, transfers, splits, plans, adjs, adefs, years}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
+| `get_snapshot()` | `{budgets, ledger, resv, transfers, splits, projects, plans, adjs, adefs, years}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
 | `reset_sample_data()` | `{}`. No actor. Waits for running changes; `require_role` holds the shared side of that lock. |
 
 Owners are `[{t: 'person'|'department'|'company', n}]`, attributes `[{k, v}]`, a G/L account is `Company A|D365BC:10100`, a department is `MKT, Company A`.
@@ -115,6 +116,40 @@ adjustment  {b, from, amt, note, ok?, appr?, done?}
 - `prepare_year`: `p_amounts` is `{budgetId: amount}` for budgets without a base amount in that year (`STALE` if one has it already); `p_end` budgets get `last = p_year - 1`.
 - `save_attribute` definition: `{k, type, opts}`. Default attributes keep name and type, used ones too. A used option cannot be removed (`IN_USE`).
 - A manager plans a budget when `budget_in_department()` is true: the department, or a person in it, owns it and it is in the same company. A budget owned by a whole company belongs to no manager. `inDept` in `BudgetApp.jsx` is the same rule.
+
+## Project functions (0009)
+
+| Function | Role | Returns |
+|---|---|---|
+| `create_project(p_actor, p_company, p_year int)` | manager | `{id}` |
+| `save_project(p_actor, p_project, p_head jsonb, p_lines jsonb)` | manager | `{id}` |
+| `delete_project(p_actor, p_project)`; DRAFT only | manager | `{}` |
+| `submit_project(p_actor, p_project, p_head jsonb, p_lines jsonb)` | manager | `{id, version}` |
+| `return_project(p_actor, p_project, p_note)`; note required | approver | `{id}` |
+| `approve_project(p_actor, p_project, p_version int, p_note)` | approver | `{id, plan, adjustment, transfers}` |
+
+One project is for one company, one department and one year. Shapes in the snapshot and in the parameters:
+
+```text
+project   {id, y, co, dept, by, st, at, dBy?, dAt?, note?, head, lines, vers}
+version   {n, at, by, st, dBy?, dAt?, note?, head, lines}
+head      {title, desc, start, end, proj, cost}    dates are YYYY-MM-DD, proj and cost are information only
+NEW       {id, act, name, type?, cat, amt, note}   type only when 'POOL'
+CHANGE    {id, act, b, amt, note}                  amt is a difference and may be negative
+TRANSFER  {id, act, from, b, amt, note}            b receives
+USE       {id, act, b, amt, note}                  reserves nothing
+```
+
+- `save_project` accepts unfinished lines and an empty header. It keeps only the fields of the line's own action.
+- `submit_project` and `approve_project` run the same checks: every budget belongs to the department (`budget_in_department()`), new names are free, a budget that changes is not in a plan or adjustment of that year that waits for approval, a new name is not in a plan of the company that waits, a budget does not both give and receive, and everything a budget gives (reductions and transfers out together) fits in its available amount. More than the available amount in a `USE` line is not an error.
+- `approve_project` needs the latest version (`STALE` otherwise). It writes no ledger entry. In one transaction it creates, in the name of the manager who sent the project:
+  - one plan (`SUBMITTED`) from the `NEW` lines and the `CHANGE` lines of budgets without a base amount in that year,
+  - one adjustment (`SUBMITTED`) from the other `CHANGE` lines,
+  - one transfer (`PENDING_APPROVAL`) per `TRANSFER` line.
+  `plan` and `adjustment` are null and `transfers` is empty when there is nothing to create. If one check fails, nothing is created and the project stays `SUBMITTED`.
+- The reason of what it creates is `PRJ-001: Title`, with the note of the line, cut at 500 characters. Those requests then follow their own flow and do not change the status of the project.
+- `plans`, `adjs` and `transfers` in the snapshot have `prj`, the project ID, when a project created them.
+- `create_transfer` is still for Accounting only. A manager gets a transfer only through a project.
 
 ## Server module (`src/server/`)
 

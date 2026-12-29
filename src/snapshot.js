@@ -15,7 +15,9 @@ const keepReview = (key) => (now, old) => {
   };
 };
 
-// draft: {kind: 'plans' | 'adjs', id} of the request being typed in; the screen wins over the server there.
+const typing = (draft, kind, now) => draft && draft.kind === kind && draft.id === now.id && (now.st === 'DRAFT' || now.st === 'RETURNED');
+
+// draft: {kind: 'plans' | 'adjs' | 'projects', id} of the request being typed in; the screen wins over the server there.
 export function mergeSnapshot(state, snap, draft) {
   const next = { ...snap };
   for (const [kind, key] of [
@@ -24,7 +26,7 @@ export function mergeSnapshot(state, snap, draft) {
   ])
     next[kind] = snap[kind].map((now) => {
       const old = state[kind].find((x) => x.id === now.id);
-      if (draft && draft.kind === kind && draft.id === now.id && old && (now.st === 'DRAFT' || now.st === 'RETURNED'))
+      if (typing(draft, kind, now) && old)
         return kind === 'plans'
           ? { ...now, lines: old.lines }
           : {
@@ -34,5 +36,9 @@ export function mergeSnapshot(state, snap, draft) {
             };
       return keepReview(key)(now, state[kind]);
     });
+  next.projects = snap.projects.map((now) => {
+    const old = state.projects.find((x) => x.id === now.id);
+    return typing(draft, 'projects', now) && old ? { ...now, head: old.head, lines: old.lines } : now;
+  });
   return next;
 }

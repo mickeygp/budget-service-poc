@@ -1,5 +1,6 @@
 import React from 'react';
 import BudgetTable from './BudgetTable.jsx';
+import ProjectRequest, { ProjectBadge } from './ProjectRequest.jsx';
 import SplitPool from './SplitPool.jsx';
 import Summary from './Summary.jsx';
 
@@ -265,6 +266,7 @@ export default function View({ v }) {
         ) : null}
         {v.is.summary ? <Summary s={v.su} /> : null}
         {v.is.split ? <SplitPool s={v.sp} /> : null}
+        {v.is.project ? <ProjectRequest s={v.pq} /> : null}
         {v.is.detail ? (
           <>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'end', gap: '12px' }}>
@@ -1192,6 +1194,7 @@ export default function View({ v }) {
                         <td>
                           {r.reason}
                           <div style={{ fontSize: '12.5px', color: '#44515B' }}>Requested by {r.by}</div>
+                          <ProjectBadge p={r.project} />
                         </td>
                         <td>
                           <span className={`c ${r.cls}`}>{r.st}</span>
@@ -1216,6 +1219,7 @@ export default function View({ v }) {
                   <option value="">All</option>
                   <option value="over">Over budget</option>
                   <option value="transfer">Transfer</option>
+                  <option value="project">Project</option>
                 </select>
               </div>
             </div>
@@ -2451,6 +2455,7 @@ export default function View({ v }) {
                           <td>
                             {r.reason}
                             <div style={{ fontSize: '12.5px', color: '#44515B' }}>{r.byL}</div>
+                            <ProjectBadge p={r.project} />
                           </td>
                           <td>
                             <span className={`c ${r.cls}`}>{r.st}</span>
@@ -2587,6 +2592,7 @@ export default function View({ v }) {
                       <tr>
                         <th scope="row" className="m">
                           {r.id} <span style={{ fontWeight: '600' }}>{r.ver}</span>
+                          <ProjectBadge p={r.project} />
                         </th>
                         <td>{r.y}</td>
                         <td>
@@ -2635,6 +2641,7 @@ export default function View({ v }) {
               <div style={{ color: '#44515B' }}>
                 <span className="m">{v.pl.id}</span> · {v.pl.co} · {v.pl.by} · {v.pl.sent}
               </div>
+              <ProjectBadge p={v.pl.project} />
             </div>
             {v.pl.decided ? (
               <div style={{ background: v.pl.noteBg, borderRadius: '6px', padding: '10px 14px' }}>
@@ -3126,6 +3133,7 @@ export default function View({ v }) {
                       <tr>
                         <th scope="row" className="m">
                           {r.id} <span style={{ fontWeight: '600' }}>{r.ver}</span>
+                          <ProjectBadge p={r.project} />
                         </th>
                         <td>{r.y}</td>
                         <td>
@@ -3178,6 +3186,7 @@ export default function View({ v }) {
               <div style={{ color: '#44515B' }}>
                 <span className="m">{v.ad.id}</span> · {v.ad.co} · {v.ad.by} · {v.ad.sent}
               </div>
+              <ProjectBadge p={v.ad.project} />
             </div>
             {v.ad.decided ? (
               <div style={{ background: v.ad.noteBg, borderRadius: '6px', padding: '10px 14px' }}>
@@ -3732,6 +3741,12 @@ export default function View({ v }) {
               <span>{v.dr.by}</span>
               <span style={{ color: '#44515B' }}>Reference</span>
               <span>{v.dr.ref}</span>
+              {v.dr.project ? (
+                <>
+                  <span style={{ color: '#44515B' }}>Project</span>
+                  <ProjectBadge p={v.dr.project} />
+                </>
+              ) : null}
               {v.dr.memo ? (
                 <>
                   <span style={{ color: '#44515B' }}>Note</span>
