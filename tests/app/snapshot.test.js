@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { mergeSnapshot } from '../../src/snapshot.js';
 
-const snap = (plans = [], adjs = []) => ({ budgets: ['new'], plans, adjs });
+const snap = (plans = [], adjs = []) => ({ budgets: ['new'], plans, adjs, projects: [] });
 const plan = (o) => ({ id: 'P', st: 'DRAFT', vers: [], lines: [{ id: 1, amt: 1 }], ...o });
 
 test('server data replaces what is not being edited', () => {
@@ -32,4 +32,13 @@ test('review choices last until a new version arrives', () => {
   const same = plan({ st: 'SUBMITTED', vers: [1] });
   expect(mergeSnapshot(snap([old]), snap([same])).plans[0].lines[0]).toEqual({ id: 1, amt: 1, ok: false, appr: 0, gl: 'G', cost: 'CAPEX' });
   expect(mergeSnapshot(snap([old]), snap([{ ...same, vers: [1, 2] }])).plans[0].lines[0]).toEqual({ id: 1, amt: 1 });
+});
+
+test('typing in a project draft survives a late response', () => {
+  const p = (o) => ({ id: 'R', st: 'DRAFT', vers: [], head: { title: 'old' }, lines: [], ...o });
+  const typed = p({ head: { title: 'half a ' }, lines: [{ id: 1, act: 'USE', b: '', amt: 0 }] });
+  const at = (now) =>
+    mergeSnapshot({ ...snap(), projects: [typed] }, { ...snap(), projects: [now] }, { kind: 'projects', id: 'R' }).projects[0];
+  expect(at(p())).toEqual(typed);
+  expect(at(p({ st: 'SUBMITTED' })).head.title).toBe('old');
 });

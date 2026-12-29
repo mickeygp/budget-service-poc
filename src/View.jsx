@@ -1,5 +1,6 @@
 import React from 'react';
 import BudgetTable from './BudgetTable.jsx';
+import ProjectRequest from './ProjectRequest.jsx';
 import SplitPool from './SplitPool.jsx';
 import Summary from './Summary.jsx';
 
@@ -265,6 +266,7 @@ export default function View({ v }) {
         ) : null}
         {v.is.summary ? <Summary s={v.su} /> : null}
         {v.is.split ? <SplitPool s={v.sp} /> : null}
+        {v.is.project ? <ProjectRequest s={v.pq} /> : null}
         {v.is.detail ? (
           <>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'end', gap: '12px' }}>

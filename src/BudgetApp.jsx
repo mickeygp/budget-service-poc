@@ -4,6 +4,7 @@ import React from 'react';
 import { callDatabase } from './server/actions.js';
 import { downloadSummary } from './export.js';
 import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo, windowOf } from './replay.js';
+import { ACTIONS, margin, projectErrors, projectTotals, targetOf } from './project.js';
 import { mergeSnapshot } from './snapshot.js';
 import { REQUESTERS, TYPES } from './sources.js';
 import { isPool, poolOf, poolTotals, splitCheck, splitNet } from './split.js';
@@ -96,7 +97,7 @@ export default class BudgetApp extends React.Component {
 
   /* ---------- talking to the database ---------- */
 
-  draft = null; // a Plan or Adjust draft with typing that is not saved yet
+  draft = null; // a Plan, Adjust or Project Request draft with typing that is not saved yet
   saving = Promise.resolve();
 
   componentDidMount() {
@@ -139,7 +140,7 @@ export default class BudgetApp extends React.Component {
     if (this.running) return;
     this.running = true;
     this.setState({ busy: true });
-    const closes = /^(submit|delete)_(plan|adjustment)$|^reset_/.test(fn);
+    const closes = /^(submit|delete)_(plan|adjustment|project)$|^reset_/.test(fn);
     if (closes) clearTimeout(this.timer); // these carry the latest lines, or throw them away
     await this.saving;
     const r = await this.send(fn, args);
@@ -170,10 +171,14 @@ export default class BudgetApp extends React.Component {
       x = d && this.state[d.kind].find((k) => k.id === d.id);
     if (!x || d.sent === d.rev) return;
     d.sent = d.rev;
-    const plan = d.kind === 'plans',
-      args = { p_actor: d.actor, p_lines: x.lines, ...(plan ? { p_plan: x.id } : { p_adjustment: x.id, p_reason: x.reason }) };
+    const [fn, own] = {
+        plans: ['save_plan', { p_plan: x.id }],
+        adjs: ['save_adjustment', { p_adjustment: x.id, p_reason: x.reason }],
+        projects: ['save_project', { p_project: x.id, p_head: x.head }],
+      }[d.kind],
+      args = { p_actor: d.actor, p_lines: x.lines, ...own };
     this.saving = this.saving.then(async () => {
-      const r = await this.send(plan ? 'save_plan' : 'save_adjustment', args);
+      const r = await this.send(fn, args);
       const now = r.snapshot?.[d.kind].find((k) => k.id === d.id),
         gone = r.snapshot && !['DRAFT', 'RETURNED'].includes(now?.st);
       if ((r.ok || gone) && this.draft === d) this.draft = null;
@@ -231,6 +236,7 @@ export default class BudgetApp extends React.Component {
       history: 1,
       plan: role === 'manager' || role === 'accounting',
       adjust: role === 'manager' || role === 'accounting',
+      project: role === 'manager' || role === 'accounting' || role === 'approver',
       form: role === 'accounting',
       fiscal: role === 'accounting',
       attributes: role === 'accounting',
@@ -267,6 +273,9 @@ export default class BudgetApp extends React.Component {
         vcR: '',
         vcAsk: false,
         rsAsk: false,
+        pqErr: '',
+        pqNote: '',
+        pqTry: false,
         ...(o || {}),
       });
     };
@@ -315,6 +324,7 @@ export default class BudgetApp extends React.Component {
     const navDef = [
       ['list', 'Budget list'],
       ['summary', 'Budget Summary'],
+      ['project', 'Project Request', role === 'manager' ? S.projects.filter((x) => x.st === 'RETURNED' && mine(x)).length : 0],
       ['plan', 'Plan budget', S.plans.filter((x) => (role === 'manager' ? x.st === 'RETURNED' && mine(x) : x.st === 'SUBMITTED')).length],
       [
         'adjust',
@@ -339,7 +349,7 @@ export default class BudgetApp extends React.Component {
           cur: on ? 'page' : undefined,
           bg: on ? '#2C4252' : 'transparent',
           fg: on ? '#FFFFFF' : '#C9D4DB',
-          go: () => go(k, k === 'plan' ? { plId: '' } : k === 'adjust' ? { adId: '' } : {}),
+          go: () => go(k, k === 'plan' ? { plId: '' } : k === 'adjust' ? { adId: '' } : k === 'project' ? { pqId: '' } : {}),
         };
       });
 
@@ -2203,6 +2213,207 @@ export default class BudgetApp extends React.Component {
       },
     };
 
+    /* project request: one request for all the budget of a project, the Approver approves */
+    const pqAll = S.projects.filter((x) => (role === 'manager' ? mine(x) : x.st !== 'DRAFT')),
+      PQ = scr === 'project' ? pqAll.find((x) => x.id === (S.pqId ?? '')) : null;
+    const pqMode = !PQ
+      ? 'list'
+      : role === 'manager' && (PQ.st === 'DRAFT' || PQ.st === 'RETURNED')
+        ? 'edit'
+        : role === 'approver' && PQ.st === 'SUBMITTED'
+          ? 'review'
+          : 'view';
+    const pqYears = [...allY.filter((n) => S.years[n] === 'OPEN'), lastY + 1],
+      pqY = pqYears.includes(Number(S.pqY)) ? Number(S.pqY) : pqYears[0],
+      pqCo = pickCo(S.pqCo);
+    const pqList = {
+      mode: 'list',
+      isMgr: role === 'manager',
+      intro:
+        role === 'manager'
+          ? 'Request all the budget of one project, with the reason for it. When the Approver approves it, the plan, adjustment and transfer requests are created for you.'
+          : 'Projects sent by managers. An approved project creates plan, adjustment and transfer requests.',
+      cos: MGR.cos,
+      nCo: pqCo,
+      setNCo: ev('pqCo'),
+      years: pqYears.map(String),
+      nY: String(pqY),
+      setNY: ev('pqY'),
+      create: () => act('create_project', { p_company: pqCo, p_year: pqY }, ({ id }) => go('project', { pqId: id })),
+      rows: pqAll
+        .slice()
+        .sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }))
+        .map((x) => ({
+          id: x.id,
+          ver: vName(x),
+          title: x.head.title || 'Untitled project',
+          y: String(x.y),
+          dept: dn(x.dept, x.co),
+          by: x.by,
+          at: x.at || 'Not sent yet',
+          uses: fmt(projectTotals(x.lines).uses),
+          st: x.st,
+          cls: PST[x.st],
+          act:
+            role === 'manager' && (x.st === 'DRAFT' || x.st === 'RETURNED')
+              ? 'Continue editing'
+              : role === 'approver' && x.st === 'SUBMITTED'
+                ? 'Review'
+                : 'View',
+          open: () => go('project', { pqId: x.id }),
+        })),
+    };
+    const projectPage = () => {
+      const H = PQ.head,
+        balOf = (id) => this.bal(id, PQ.y),
+        // Once it is approved, what was created counts: the amounts may have changed since.
+        inPlan = (id) =>
+          PQ.st === 'APPROVED'
+            ? S.plans.some((x) => x.prj === PQ.id && x.vers.some((k) => k.lines.some((l) => l.b === id)))
+            : balOf(id).set === 0;
+      const up = (o) => {
+          set({ projects: S.projects.map((x) => (x.id === PQ.id ? { ...x, ...o } : x)), pqErr: '', toast: '' });
+          this.touch('projects', PQ.id, roleId);
+        },
+        upLine = (id, o) => up({ lines: PQ.lines.map((l) => (l.id === id ? { ...l, ...o } : l)) });
+      const check = projectErrors(H, PQ.lines, {
+          balance: balOf,
+          inPlan,
+          taken: (n) => nameUsed(n, PQ.co),
+          yearExists: S.years[PQ.y] !== undefined,
+        }),
+        tried = pqMode === 'edit' && !!S.pqTry;
+      const T = projectTotals(PQ.lines),
+        gap = margin(H);
+      const choices = S.budgets.filter((b) => b.co === PQ.co && inDept(b, PQ.dept) && live(b, PQ.y));
+      const empty = { NEW: { name: '', cat: '' }, TRANSFER: { from: '', b: '' }, CHANGE: { b: '' }, USE: { b: '' } };
+      const has = (n) => (n == null ? '' : n.toLocaleString('en-US'));
+      return {
+        mode: pqMode,
+        id: PQ.id,
+        title: H.title || 'Untitled project',
+        ver: vName(PQ),
+        st: PQ.st,
+        cls: PST[PQ.st],
+        dept: dn(PQ.dept, PQ.co),
+        y: String(PQ.y),
+        by: PQ.by,
+        sent: PQ.at ? 'Sent ' + PQ.at : 'Not sent yet',
+        decided: PQ.dBy ? (PQ.st === 'RETURNED' ? 'Returned' : 'Approved') + ' by ' + PQ.dBy + ', ' + PQ.dAt : '',
+        decidedNote: PQ.note || '',
+        head: { title: H.title || '', desc: H.desc || '', start: H.start || '', end: H.end || '', proj: has(H.proj), cost: has(H.cost) },
+        setHead: (k) => (e) => {
+          const text = e.target.value,
+            money = k === 'proj' || k === 'cost';
+          up({ head: { ...H, [k]: !money ? text : /[0-9]/.test(text) ? num(text) : null } });
+        },
+        margin: gap === null ? '' : fmt(gap),
+        errors: tried ? check : { title: '', desc: '', dates: '' },
+        totals: {
+          uses: fmt(T.uses),
+          fresh: fmt(T.fresh),
+          moved: fmt(T.moved),
+          have: fmt(T.have),
+          reduced: T.reduced ? fmt(-T.reduced) : '',
+        },
+        cats: optsOf('category'),
+        lines: PQ.lines.map((l, i) => {
+          const v = l.b ? balOf(l.b) : null,
+            f = l.from ? balOf(l.from) : null,
+            pick = (id, usable) => choices.filter((b) => b.id === id || usable(b)).map((b) => ({ id: b.id, name: b.name }));
+          return {
+            id: l.id,
+            act: l.act,
+            action: ACTIONS.find(([k]) => k === l.act)[1],
+            budget: l.act === 'NEW' ? l.name || 'Unnamed budget' : l.b ? nm(l.b) : 'No budget selected',
+            kind: l.act === 'NEW' ? [typeName(l.type), l.cat].filter(Boolean).join(' · ') : '',
+            from: l.from ? nm(l.from) : '–',
+            fromAmt: fmt(-l.amt),
+            fromAv: f ? fmt(f.av) : '–',
+            amt: l.act === 'USE' ? fmt(l.amt) : signed(l.amt),
+            color: l.act === 'USE' || !l.amt ? '#15222D' : chg(l.amt),
+            al: v ? fmt(v.al) : '–',
+            av: v ? fmt(v.av) : '–',
+            creates: targetOf(l, inPlan) || '–',
+            note: l.note || '',
+            err: tried ? check.lines[i] : '',
+            warn: PQ.st !== 'APPROVED' && l.act === 'USE' && v && l.amt > v.av ? 'More than the ' + fmt(v.av) + ' available now' : '',
+            info:
+              l.act === 'NEW'
+                ? l.type === 'POOL'
+                  ? 'Set aside only. Accounting splits it later.'
+                  : 'Accounting sets the G/L account and cost type.'
+                : [f && nm(l.from) + ': ' + fmt(f.av) + ' available', v && nm(l.b) + ': ' + fmt(v.av) + ' available']
+                    .filter(Boolean)
+                    .join(' · '),
+            name: l.name || '',
+            type: l.type || 'STANDARD',
+            cat: l.cat || '',
+            b: l.b || '',
+            fromId: l.from || '',
+            plain: inp(l.amt),
+            signed: l.amt ? signed(l.amt) : '',
+            budgets: pick(l.b, (b) => l.act !== 'USE' || !isPool(b)),
+            setAct: (e) => {
+              const to = e.target.value,
+                next = { id: l.id, act: to, ...empty[to], amt: to === 'CHANGE' ? l.amt : Math.abs(l.amt), note: l.note };
+              up({ lines: PQ.lines.map((x) => (x.id === l.id ? next : x)) });
+            },
+            setName: (e) => upLine(l.id, { name: e.target.value }),
+            setType: (e) => upLine(l.id, { type: e.target.value === 'POOL' ? 'POOL' : undefined }),
+            setCat: (e) => upLine(l.id, { cat: e.target.value }),
+            setB: (e) => upLine(l.id, { b: e.target.value }),
+            setFrom: (e) => upLine(l.id, { from: e.target.value }),
+            setAmt: (n) => upLine(l.id, { amt: n }),
+            typeAmt: (e) => upLine(l.id, { amt: num(e.target.value) }),
+            setNote: (e) => upLine(l.id, { note: e.target.value }),
+            remove: () => up({ lines: PQ.lines.filter((x) => x.id !== l.id) }),
+          };
+        }),
+        add: () =>
+          up({ lines: [...PQ.lines, { id: Math.max(0, ...PQ.lines.map((l) => l.id)) + 1, act: 'NEW', ...empty.NEW, amt: 0, note: '' }] }),
+        err: S.pqErr || '',
+        note: S.pqNote || '',
+        setNote: ev('pqNote'),
+        back: () => go('project', { pqId: '' }),
+        canDelete: PQ.st === 'DRAFT',
+        del: () =>
+          act('delete_project', { p_project: PQ.id }, () => go('project', { pqId: '', toast: PQ.id + ' deleted' }), errIn('pqErr')),
+        submit: () => {
+          if (!PQ.lines.length) return set({ pqTry: true, pqErr: 'Add at least one budget' });
+          if (!check.ok) return set({ pqTry: true, pqErr: 'Some fields need a change before sending' });
+          act(
+            'submit_project',
+            { p_project: PQ.id, p_head: H, p_lines: PQ.lines },
+            ({ id, version }) =>
+              go('project', { pqId: '', toast: id + ' v' + version + ' sent to the Approver, project uses ' + fmt(T.uses) + ' THB' }),
+            errIn('pqErr'),
+          );
+        },
+        ret: () => {
+          const note = (S.pqNote || '').trim();
+          if (!note) return set({ pqErr: 'Write what the manager should change' });
+          act(
+            'return_project',
+            { p_project: PQ.id, p_note: note },
+            () => go('project', { pqId: '', toast: PQ.id + ' returned to ' + PQ.by }),
+            errIn('pqErr'),
+          );
+        },
+        approve: () =>
+          act(
+            'approve_project',
+            { p_project: PQ.id, p_version: PQ.vers.length, p_note: S.pqNote || '' },
+            ({ id, plan, adjustment, transfers }) => {
+              const made = [plan, adjustment, ...transfers].filter(Boolean);
+              go('project', { pqId: id, toast: id + ' approved' + (made.length ? '. Created ' + made.join(', ') : '') });
+            },
+            errIn('pqErr'),
+          ),
+      };
+    };
+    const pq = PQ ? projectPage() : pqList;
+
     /* versions of a plan or an adjustment */
     const VO = PL || AJ,
       vIsPlan = !!PL,
@@ -2436,8 +2647,10 @@ export default class BudgetApp extends React.Component {
         history: scr === 'history',
         plan: scr === 'plan',
         adjust: scr === 'adjust',
+        project: scr === 'project',
       },
       ad,
+      pq,
       vc,
       at,
       pr,
