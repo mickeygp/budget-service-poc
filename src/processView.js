@@ -1,7 +1,7 @@
 // View model of the Process screens (PR, PO, GR). c: what BudgetApp.renderVals() already worked out.
 import { today } from './replay.js';
 import { sameRef } from './match.js';
-import { STEP, VENDORS, lineMap, moneyMap, processIndex, projectsOf, total } from './process.js';
+import { STEP, VENDORS, checkBudgets, lineMap, moneyMap, processIndex, projectsOf, same, sum, total } from './process.js';
 
 const CLS = { SUBMITTED: 'amber', APPROVED: 'blue', REJECTED: 'red', ISSUED: 'amber', SENT: 'blue', CLOSED: 'green', CANCELLED: 'grey' };
 const blank = () => ({ item: '', qty: 1, price: 0, b: '' });
@@ -50,9 +50,21 @@ export function processScreens(c) {
     inv = ({ i, amt }) => node('Invoice', i.no, fmt(amt) + (amt < i.amt ? ' of ' + fmt(i.amt) : '')),
     waits = (i) => node('Invoice', i.no, fmt(i.amt), null, { extra: 'Waiting in Settle', cls: 'amber' }),
     project = (p, o) => node('Project', p.id, p.head.title, c.openProject(p), o);
+  // The request around its items of one budget. shown: the items on the map, all without it.
+  const requestOf = ({ l, p }, shown) => {
+    const own = p.lines.filter((k) => k.b === l.b && (!shown || shown.includes(k.id)));
+    return {
+      name: p.id,
+      title: p.title,
+      at: p.lines.indexOf(l),
+      text: (own.length < p.lines.length ? own.length + ' of ' + p.lines.length + ' items, ' : '') + fmt(total(own)),
+      open: sees(p) ? openPr(p.id) : null,
+    };
+  };
   // A request line and what follows it.
-  const path = (m) => ({
+  const path = (m, shown) => ({
     id: m.l.id,
+    pr: requestOf(m, shown),
     line: node('Request', m.l.id, m.l.item + ', ' + fmt(m.l.qty * m.l.price), sees(m.p) ? openPr(m.p.id) : null, {
       extra: m.r.id + ' ' + m.r.st,
       cls: resvCls[m.r.st],
@@ -66,7 +78,7 @@ export function processScreens(c) {
   });
   const map = (ids) =>
     lineMap(S, ix, ids).map((m) => ({
-      ...path(m),
+      ...path(m, ids),
       projects: m.projects.map((p) => project(p, { shared: m.projects.length > 1 ? 'Shared budget' : '' })),
       budget: node('Budget', budget(m.l.b), m.p.y + ', ' + byId(m.l.b).co, c.openBudget(m.l.b, m.p.y)),
     }));
@@ -166,14 +178,10 @@ export function processScreens(c) {
     const y = Number(F.y),
       usable = S.budgets.filter((b) => !isPool(b) && live(b, y) && canUse(me, b)).map((b) => ({ b, s: bal(b.id, y) })),
       room = Object.fromEntries(usable.map((k) => [k.b.id, k.s.av]));
-    let over = 0;
+    const check = checkBudgets(F.lines, room),
+      over = sum(check.budgets, (k) => k.over);
     const lines = F.lines.map((l, i) => {
-      const amt = l.qty * l.price,
-        fits = Math.min(amt, Math.max(room[l.b] ?? 0, 0));
-      if (l.b in room) {
-        room[l.b] -= fits;
-        over += amt - fits;
-      }
+      const k = check.lines[i];
       return {
         item: l.item,
         setItem: (e) => sl(i, { item: e.target.value }),
@@ -183,8 +191,9 @@ export function processScreens(c) {
         setPrice: (e) => sl(i, { price: num(e.target.value) }),
         b: l.b,
         setB: (e) => sl(i, { b: e.target.value }),
-        amt: fmt(amt),
-        over: l.b in room && amt > fits ? fmt(amt - fits) + ' over budget' : '',
+        amt: fmt(k.amt),
+        room: k.room === null ? '' : fmt(k.room),
+        over: k.over ? fmt(k.over) + ' over budget' : '',
         remove: F.lines.length > 1 ? () => sf({ lines: F.lines.filter((_, k) => k !== i) }) : null,
       };
     });
@@ -207,16 +216,26 @@ export function processScreens(c) {
       // Another year can have other budgets.
       setY: (e) => sf({ y: Number(e.target.value), lines: F.lines.map((l) => ({ ...l, b: '' })) }),
       years: Object.keys(S.years).filter((k) => S.years[k] === 'OPEN'),
+      // Two companies can use the same name, then the company tells them apart.
       budgets: usable
         .filter((k) => k.s.al)
-        .map(({ b, s }) => ({ id: b.id, label: b.name + ', ' + b.co + ' (' + fmt(s.av) + ' available)' })),
+        .map(({ b }, _, all) => ({ id: b.id, label: b.name + (all.some((k) => k.b !== b && same(k.b.name, b.name)) ? ', ' + b.co : '') })),
       lines,
       add: () => sf({ lines: [...F.lines, { ...blank(), b: F.lines.at(-1).b }] }),
       total: fmt(total(F.lines)),
       bad: !!bad,
-      msg:
-        bad ||
-        (over ? fmt(over) + ' is over budget and waits for the Approver. The rest is reserved now.' : 'The full amount is reserved now.'),
+      over: over && {
+        total: fmt(over),
+        rows: check.budgets.map((k) => ({
+          id: k.b,
+          name: budget(k.b),
+          co: byId(k.b).co,
+          amt: fmt(k.amt),
+          av: fmt(k.av),
+          over: fmt(k.over),
+        })),
+      },
+      msg: bad || (over ? '' : 'The full amount is reserved now.'),
       cancel: () => set({ pcF: null }),
       go: () =>
         act(
