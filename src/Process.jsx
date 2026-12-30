@@ -171,8 +171,8 @@ function RequestForm({ f }) {
         <Reason id="pc5" label="Note (optional)" value={f.note} onChange={f.setNote} />
       </section>
       <Table
-        heads={['Item', ['Quantity'], ['Price each'], ['Amount'], 'Budget', 'Action']}
-        width="900px"
+        heads={['Item', ['Quantity'], ['Price each'], ['Amount / Available'], 'Budget', 'Action']}
+        width="960px"
         foot={
           <tfoot>
             <tr>
@@ -195,7 +195,8 @@ function RequestForm({ f }) {
               <input className="f" aria-label={`Price ${i + 1}`} inputMode="numeric" style={right} value={l.price} onChange={l.setPrice} />
             </td>
             <td className="n">
-              {l.amt}
+              <span style={l.over ? { color: bad.color } : undefined}>{l.amt}</span>
+              {l.room ? ' / ' + l.room : null}
               {l.over ? <div style={bad}>{l.over}</div> : null}
             </td>
             <td style={{ width: '300px' }}>
@@ -223,7 +224,29 @@ function RequestForm({ f }) {
           Add item
         </button>
       </div>
-      <div role="status">{f.msg}</div>
+      <div role="status" style={col}>
+        {f.over ? (
+          <section style={{ ...card, ...col, borderColor: bad.color }} aria-label="Over budget">
+            <H2>Over budget by {f.over.total}</H2>
+            <Table heads={['Budget', ['This request'], ['Available'], ['Over budget']]} width="560px">
+              {f.over.rows.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    {r.name}, {r.co}
+                  </td>
+                  <td className="n">{r.amt}</td>
+                  <td className="n">{r.av}</td>
+                  <td className="n" style={{ color: bad.color }}>
+                    {r.over}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+            <div>You can still submit. The amount over budget waits for the Approver and the rest is reserved now.</div>
+          </section>
+        ) : null}
+        {f.msg ? <div>{f.msg}</div> : null}
+      </div>
       <div style={{ display: 'flex', gap: '8px' }}>
         <button className="b p" onClick={f.go} disabled={f.bad}>
           Submit and reserve

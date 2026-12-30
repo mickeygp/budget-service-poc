@@ -5,8 +5,27 @@ export const VENDORS = ['Vendor A', 'Vendor B', 'Vendor C', 'Vendor D', 'Vendor 
 const cents = (n) => Math.round(n * 100) / 100;
 export const sum = (xs, f) => cents(xs.reduce((a, x) => a + f(x), 0));
 export const total = (lines) => sum(lines, (l) => l.qty * l.price);
+
+// Request lines against what their budgets have available ({budget: amount}), in line order as the database reserves them.
+// room: what is left for the line, null without a budget. budgets: only those that are over.
+export function checkBudgets(lines, available) {
+  const room = Object.fromEntries(Object.entries(available).map(([b, av]) => [b, Math.max(av, 0)])),
+    totals = new Map();
+  const checked = lines.map(({ b, qty, price }) => {
+    const amt = cents(qty * price);
+    if (!(b in room)) return { amt, room: null, over: 0 };
+    const left = room[b],
+      over = cents(Math.max(amt - left, 0)),
+      t = totals.get(b) || { b, amt: 0, av: left, over: 0 };
+    room[b] = cents(left - amt + over);
+    totals.set(b, { ...t, amt: cents(t.amt + amt), over: cents(t.over + over) });
+    return { amt, room: left, over };
+  });
+  return { lines: checked, budgets: [...totals.values()].filter((t) => t.over) };
+}
+
 const isOpen = (r) => r.st === 'HELD' || r.st === 'PENDING_APPROVAL';
-const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+export const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
 // Who has to do something next with a request line, in the order of the process.
 export const STEP = { APPROVE: 0, OVER: 1, ORDER: 2, SEND: 3, RECEIVE: 4, INVOICE: 5, CLOSE: 6, RETURN: 7, END: 9 };

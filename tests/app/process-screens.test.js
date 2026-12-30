@@ -65,7 +65,17 @@ test('the form says what is over budget, line by line', async () => {
   const { form } = (await view({ role: 'owner', screen: 'pr', pcF: pcF([one, one]) })).pc; // 113,700 available
   expect([form.bad, form.total]).toEqual([false, '200,000']);
   expect(form.lines.map((l) => l.over)).toEqual(['', '86,300 over budget']);
-  expect(form.msg).toContain('86,300 is over budget');
+  expect(form.budgets.find((b) => b.id === EVENT).label).toBe('Event travel');
+  expect(form.lines.map((l) => [l.amt, l.room])).toEqual([
+    ['100,000', '113,700'],
+    ['100,000', '13,700'],
+  ]);
+  expect(form.over).toMatchObject({ total: '86,300', rows: [{ id: EVENT, amt: '200,000', av: '113,700', over: '86,300' }] });
+  // The summary does not wait for the rest of the form.
+  const untitled = pcF([one, one], { title: '' });
+  expect((await view({ role: 'owner', screen: 'pr', pcF: untitled })).pc.form).toMatchObject({ bad: true, over: { total: '86,300' } });
+  expect(await html({ role: 'owner', screen: 'pr', pcF: untitled })).toContain('aria-label="Over budget"');
+  expect((await view({ role: 'owner', screen: 'pr', pcF: pcF([one]) })).pc.form.over).toBeFalsy();
   expect((await view({ role: 'owner', screen: 'pr', pcF: pcF([{ ...one, b: '' }]) })).pc.form.bad).toBe(true);
   const { id, over } = await press(form.go);
   expect([id, over]).toEqual(['PR-0403', 86300]);
@@ -248,12 +258,49 @@ test('the chart places every card without overlap, and a branch can be closed', 
   for (const b of (await t.snap()).budgets) {
     const m = (await view({ role: 'accounting', screen: 'detail', y: 2026, tab: 'map', bid: b.id })).tab.map,
       roots = budgetRoots(m);
-    const { cards, lines } = layout(roots, () => false);
+    const { cards, frames, lines } = layout(roots, () => false);
+    const inside = frames.flatMap((f) => cards.filter((c) => c.y === f.y + 40 && c.x >= f.x && c.x + 232 <= f.x + f.w));
     expect(new Set(cards.map((c) => c.id)).size).toBe(cards.length);
-    expect(lines.length).toBe(cards.length - 1);
+    expect(lines.length).toBe(cards.length - 1 + frames.length - inside.length);
     for (const [i, p] of cards.entries())
       for (const q of cards.slice(i + 1)) expect(Math.abs(p.x - q.x) >= 232 || p.y + p.h <= q.y || q.y + q.h <= p.y).toBe(true);
     const shut = layout(roots, (id) => id === roots[0].id || id === roots[0].id + '^');
     expect(shut.cards.length).toBe(1);
   }
+});
+
+test('the map frames the items of one request, per budget', async () => {
+  const { budgetRoots, itemRoots, layout } = await import('../../src/chart.js');
+  const TRAVEL = 'bgt_m0a7x4jp',
+    item = (name, b) => ({ item: name, qty: 1, price: 1000, b });
+  await t.rpc('submit_purchase_request', {
+    p_actor: 'owner',
+    p_title: 'Event',
+    p_vendor: 'Vendor A',
+    p_year: 2026,
+    p_needed: null,
+    p_note: '',
+    p_lines: [item('Stage', EVENT), item('Hotel', TRAVEL), item('Sound', EVENT)],
+  });
+  const { one } = (await view({ role: 'owner', screen: 'pr', pcId: 'PR-0403' })).pc;
+  const { frames, cards, lines } = layout(itemRoots(one.map), () => false);
+  expect(frames.map((f) => [f.name, f.title, f.text])).toEqual([
+    ['PR-0403', 'Event', '2 of 3 items, 2,000'],
+    ['PR-0403', 'Event', '1 of 3 items, 1,000'],
+  ]);
+  expect(typeof frames[0].open).toBe('function');
+  const items = cards.filter((c) => c.node.title?.startsWith('PR-0403-'));
+  expect(items.map((c) => c.node.title)).toEqual(['PR-0403-1', 'PR-0403-3', 'PR-0403-2']);
+  for (const [i, f] of [0, 0, 1].entries()) {
+    const c = items[i],
+      box = frames[f];
+    expect(c.x >= box.x && c.x + 232 <= box.x + box.w && c.y >= box.y && c.y + c.h <= box.y + box.h).toBe(true);
+  }
+  // The budget leads to the frame, not to each item.
+  expect(lines.filter((l) => l.y1 === 112 && l.y2 === frames[0].y).length).toBe(2);
+  const { map } = (await view({ role: 'accounting', screen: 'detail', y: 2026, tab: 'map', bid: EVENT })).tab;
+  const all = layout(budgetRoots(map), () => false).frames;
+  expect(all.map((f) => [f.name, f.text])).toEqual([['PR-0403', '2 of 3 items, 2,000']]);
+  expect(new Set(all.map((f) => f.id)).size).toBe(all.length);
+  expect(await html({ role: 'owner', screen: 'pr', pcId: 'PR-0403' })).toContain('aria-label="Open PR-0403"');
 });

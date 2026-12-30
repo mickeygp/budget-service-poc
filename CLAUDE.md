@@ -168,6 +168,7 @@ Submit PR (จอง) ─► Manager approve ─► To order ─► Issue PO ─
 - ปิด PO ตอนรับของหรือ invoice ยังไม่ครบได้ แต่เตือนและต้องใส่เหตุผล **[ยืนยัน]**
 - รายการคืนงบเมื่อไม่เหลือให้สั่ง และ PO ทุกใบที่มีรายการนั้นปิดหรือยกเลิกแล้ว
 - PR ไม่มีช่อง project **[ยืนยัน]** Map ในหน้า PR และ PO หา project จาก budget ถ้าหลาย project ใช้งบเดียวกันจะแสดงทุก project พร้อมป้าย Shared budget **[ยืนยัน]**
+- Map ครอบ item ของ PR เดียวกันด้วยกรอบพื้นสีอ่อน แยกตามงบ **[ยืนยัน]** เส้นประใช้กับสิ่งที่ยังไม่มีเท่านั้น
 - Process เรียกได้แค่ `reserve_budget`, `release_reservation`, `set_reservation_ref` และ `reservation_state` ห้ามแตะ table ของ Budget ตรงๆ การจองที่มาจาก PR แก้หรือ release ที่อื่นไม่ได้ **[สมมติ]**
 - รายละเอียดอยู่ใน `docs/superpowers/specs/2026-12-30-procure-app-design.md`
 
@@ -291,7 +292,7 @@ Manager ส่ง PRJ-001 ──► Approver approve (ยอดเงินย�
 
 | หน้า | จุดสำคัญ |
 |---|---|
-| Purchase request (PR) | List, สร้าง, approve หรือ reject, ยกเลิกรายการ และ Map |
+| Purchase request (PR) | List, สร้าง (แต่ละแถวแสดงยอด / งบที่เหลือ และสรุปส่วนที่เกินงบก่อน Submit แต่ยังส่งได้), approve หรือ reject, ยกเลิกรายการ และ Map |
 | Purchase order (PO) | Tab To order และ Orders, หน้า detail มี Send, Close, Cancel, ปุ่มจำลอง invoice จาก ERP (Accounting) และ Map |
 | Goods receipt (GR) | PO ที่รอรับ และประวัติการรับ ทั้ง 3 หน้าแบ่งเป็น In progress กับ Finished และ tab Orders แสดงป้าย Needs your action ตาม role |
 | Budget list | จัดกลุ่ม **Year → Company → G/L source → G/L account** เรียง G/L ตามเลขบัญชี ส่วน Pool อยู่กลุ่ม **Pools** ใต้ company |

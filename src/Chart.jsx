@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CARD, layout, linePath } from './chart.js';
+import { CARD, FRAME, layout, linePath } from './chart.js';
 
 const PAD = 40;
 const clamp = (n, a, b) => Math.min(Math.max(n, a), b);
@@ -153,6 +153,56 @@ function Card({ c, moved, toggle }) {
   );
 }
 
+// The tinted area of a purchase request, behind the lines and the cards.
+const frameBox = (f) => ({
+  position: 'absolute',
+  left: f.x,
+  top: f.y,
+  width: f.w,
+  height: f.h,
+  border: '1px solid #9CC9C4',
+  borderRadius: '18px',
+  background: '#EDF7F5',
+});
+
+function FrameName({ f, moved }) {
+  const id = { flex: 'none', fontSize: '14px', fontWeight: '600', color: f.open ? '#1E4B7A' : '#15222D' };
+  return (
+    <div
+      data-frame={f.id}
+      style={{
+        position: 'absolute',
+        left: f.x,
+        top: f.y,
+        width: f.w,
+        height: FRAME.top,
+        padding: '0 16px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        color: '#44515B',
+        fontSize: '12.5px',
+      }}
+    >
+      {f.open ? (
+        <button
+          aria-label={`Open ${f.name}`}
+          onClick={() => moved() || f.open()}
+          style={{ ...id, padding: 0, border: 0, background: 'none' }}
+        >
+          {f.name}
+        </button>
+      ) : (
+        <span style={id}>{f.name}</span>
+      )}
+      <span title={f.title} style={{ ...cut, flex: 1, minWidth: 0 }}>
+        {f.title}
+      </span>
+      <span style={{ flex: 'none' }}>{f.text}</span>
+    </div>
+  );
+}
+
 // A canvas to drag and zoom. roots: see chart.js.
 export function Chart({ roots, height = 600 }) {
   const box = useRef(null),
@@ -280,11 +330,17 @@ export function Chart({ roots, height = 600 }) {
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`,
           }}
         >
+          {now.frames.map((f) => (
+            <div key={f.id} style={frameBox(f)} />
+          ))}
           <svg aria-hidden="true" width="1" height="1" style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
             {now.lines.map((l) => (
               <path key={l.id} d={linePath(l)} fill="none" stroke="#94A1AB" strokeWidth="1.5" />
             ))}
           </svg>
+          {now.frames.map((f) => (
+            <FrameName key={f.id} f={f} moved={() => dragged.current} />
+          ))}
           {now.cards.map((c) => (
             <Card key={c.id} c={c} moved={() => dragged.current} toggle={toggle} />
           ))}
