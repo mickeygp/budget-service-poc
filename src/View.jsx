@@ -1,6 +1,7 @@
 import React from 'react';
 import BudgetTable from './BudgetTable.jsx';
 import ProjectRequest, { ProjectBadge } from './ProjectRequest.jsx';
+import Settle, { InvoiceForm } from './Settle.jsx';
 import SplitPool from './SplitPool.jsx';
 import Summary from './Summary.jsx';
 
@@ -265,6 +266,7 @@ export default function View({ v }) {
           </>
         ) : null}
         {v.is.summary ? <Summary s={v.su} /> : null}
+        {v.is.settle ? <Settle s={v.st} /> : null}
         {v.is.split ? <SplitPool s={v.sp} /> : null}
         {v.is.project ? <ProjectRequest s={v.pq} /> : null}
         {v.is.detail ? (
@@ -629,7 +631,7 @@ export default function View({ v }) {
                           Requested
                         </th>
                         <th scope="col" className="n" style={{ width: '10%' }}>
-                          Actual
+                          Used
                         </th>
                         <th scope="col" style={{ width: '18%' }}>
                           Status
@@ -1411,6 +1413,14 @@ export default function View({ v }) {
                   </ul>
                 </div>
               ) : null}
+              {v.fx.invs ? (
+                <div style={{ background: '#FCEACB', color: '#5E3600', borderRadius: '6px', padding: '8px 14px' }}>
+                  {v.fx.invs.text}{' '}
+                  <button className="l" style={{ padding: '0' }} onClick={v.fx.invs.open}>
+                    Open Settle
+                  </button>
+                </div>
+              ) : null}
               {v.fx.next ? (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                   <button className="b p" onClick={v.fx.go} disabled={v.fx.off}>
@@ -1471,8 +1481,8 @@ export default function View({ v }) {
                               <span className={`c ${r.cls}`}>{r.st}</span>
                             </td>
                             <td>
-                              <button className="l" onClick={r.rel} aria-label={`Release ${r.id}`}>
-                                Release
+                              <button className="l" onClick={r.rel} aria-label={`${r.end} ${r.id}`}>
+                                {r.end}
                               </button>
                             </td>
                           </tr>
@@ -2006,7 +2016,7 @@ export default function View({ v }) {
                       Held
                     </th>
                     <th scope="col" className="n" style={{ width: '11%' }}>
-                      Actual
+                      Used
                     </th>
                     <th scope="col" style={{ width: '15%' }}>
                       Status
@@ -2041,19 +2051,14 @@ export default function View({ v }) {
                         </td>
                         <td style={{ background: r.bg }}>
                           <div style={{ display: 'flex', gap: '16px' }}>
-                            {r.canS ? (
-                              <button className="l" onClick={r.settle} aria-label={`Settle ${r.id}`}>
-                                Settle
-                              </button>
-                            ) : null}
                             {r.canE ? (
                               <button className="l" onClick={r.edit} aria-label={`Update ${r.id}`}>
                                 Update
                               </button>
                             ) : null}
                             {r.canR ? (
-                              <button className="l" onClick={r.rel} aria-label={`Release ${r.id}`}>
-                                Release
+                              <button className="l" onClick={r.rel} aria-label={`${r.end} ${r.id}`}>
+                                {r.end}
                               </button>
                             ) : null}
                           </div>
@@ -2064,6 +2069,12 @@ export default function View({ v }) {
                 </tbody>
               </table>
             </div>
+            {v.us.noRows ? null : (
+              <div style={{ fontSize: '13px', color: '#44515B' }}>
+                Update, Release and Close simulate the provider. It closes a request when no more invoices will come, for example when the
+                PO is complete.
+              </div>
+            )}
             {v.us.noRows ? (
               <div style={{ padding: '16px', textAlign: 'center', background: '#FFFFFF', borderRadius: '8px' }}>
                 No reservations yet. Reserve an amount above to start.
@@ -2107,40 +2118,7 @@ export default function View({ v }) {
                 </div>
               </section>
             ) : null}
-            {v.us.sOn ? (
-              <section
-                style={{
-                  background: '#FFFFFF',
-                  border: '1px solid #D5DCE0',
-                  borderRadius: '8px',
-                  padding: '16px 24px',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'end',
-                  gap: '12px 16px',
-                }}
-              >
-                <div style={{ flex: '1 1 240px' }}>
-                  <div style={{ fontWeight: '600' }}>Settle {v.us.sId}</div>
-                  <div style={{ fontSize: '13px', color: '#44515B' }}>
-                    Simulates the actual amount coming back from the G/L account source. {v.us.sHeld} is held.
-                  </div>
-                </div>
-                <div style={{ flex: '0 1 180px' }}>
-                  <label htmlFor="us4">Actual (THB)</label>
-                  <input id="us4" className="f" inputMode="numeric" value={v.us.sAmt} onChange={v.us.setS} style={{ textAlign: 'right' }} />
-                </div>
-                <button className="b p" onClick={v.us.sGo} disabled={v.us.sOff}>
-                  Settle
-                </button>
-                <button className="b" onClick={v.us.sClose}>
-                  Cancel
-                </button>
-                <div role="status" style={{ flex: '1 0 100%', fontSize: '13.5px', color: v.us.sc }}>
-                  {v.us.sMsg}
-                </div>
-              </section>
-            ) : null}
+            {v.us.inv ? <InvoiceForm f={v.us.inv} /> : null}
           </>
         ) : null}
         {v.is.history ? (
@@ -2297,7 +2275,7 @@ export default function View({ v }) {
                         Held
                       </th>
                       <th scope="col" className="n" style={{ width: '9%' }}>
-                        Actual
+                        Used
                       </th>
                       <th scope="col" style={{ width: '14%' }}>
                         Status

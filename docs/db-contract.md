@@ -17,6 +17,7 @@ change the server sends back a new snapshot. Behaviour comes from `renderVals()`
 | `supabase/migrations/0007_pool_budgets.sql` | Pools: budgets without a G/L account, and splitting them |
 | `supabase/migrations/0008_usage_source.sql` | Usage from other systems: document type, notes and changing a reserved amount |
 | `supabase/migrations/0009_project_requests.sql` | Project requests, and the plan, adjustment and transfers they create |
+| `supabase/migrations/0010_erp_invoices.sql` | ERP invoices: several actual amounts for one reservation |
 | `tests/db/helper.js` | `freshDb()`: in-memory Postgres with all migrations. Run with `bun run test`. |
 
 ## Rules for every function
@@ -35,7 +36,7 @@ Error codes: `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `NAME_TAKEN`, `LOCKED` (field 
 
 | Function | Returns |
 |---|---|
-| `get_snapshot()` | `{budgets, ledger, resv, transfers, splits, projects, plans, adjs, adefs, years}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
+| `get_snapshot()` | `{budgets, ledger, resv, invs, transfers, splits, projects, plans, adjs, adefs, years}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
 | `reset_sample_data()` | `{}`. No actor. Waits for running changes; `require_role` holds the shared side of that lock. |
 
 Owners are `[{t: 'person'|'department'|'company', n}]`, attributes `[{k, v}]`, a G/L account is `Company A|D365BC:10100`, a department is `MKT, Company A`.
@@ -53,8 +54,7 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 | `set_budget_end(p_actor, p_budget, p_last int)`; null = continues | accounting | `{}` |
 | `reserve_budget(p_actor, p_requester, p_budget, p_year int, p_amount numeric, p_source_system, p_source_ref, p_type, p_note)` | accounting, owner | `{id, held, over, status, duplicate}` |
 | `update_reservation(p_actor, p_reservation, p_amount numeric, p_provider, p_note)` | accounting, owner | `{id, held, over}` |
-| `settle_reservation(p_actor, p_reservation, p_actual numeric, p_provider, p_note)` | accounting, owner | `{id, actual, released}` |
-| `release_reservation(p_actor, p_reservation, p_provider, p_note)` | accounting, owner | `{id, released}` |
+| `release_reservation(p_actor, p_reservation, p_provider, p_note)` | accounting, owner | `{id, released, status}` |
 | `approve_over_budget(p_actor, p_reservation, p_note, p_expected numeric, p_expected_amount numeric)` | approver | `{id}` |
 | `request_transfer_for(p_actor, p_reservation)` | approver | `{id}` |
 | `reject_over_budget(p_actor, p_reservation, p_note)` | approver | `{id}` |
@@ -71,13 +71,28 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 - `reserve_budget`: the requester must be an owner; the `owner` role may only act for itself. `p_source_system` is the provider and `p_source_ref` the provider's own ID; together they are unique. The same pair with the same budget, year and amount returns the first reservation with `duplicate: true` and its `status`, and reserves nothing. With another budget, year or amount it is refused (`CONFLICT`).
 - The reservation ID is the request ID that providers use afterwards.
 - `p_type`, `p_provider` and `p_note` are optional here. The database takes any provider and type; the server checks them against `src/sources.js`. A note has at most 500 characters. The reservation keeps the latest note, and every ledger entry keeps its own.
-- The ledger actor of a settle or release is `p_provider`. Without it: `ERP Adapter` for a settle, the person for a release.
-- `update_reservation`: `p_amount` is the new total, not a difference. Only `HELD` and `PENDING_APPROVAL`. More holds what is available and sends the rest for approval, in an `OPEN` year only and while the requester is still an owner. Less first reduces what waits for approval, then releases; also in `CLOSING`. Budget, year and requester never change.
+- The ledger actor of a release is `p_provider`, or the person without it.
+- `update_reservation`: `p_amount` is the new total, not a difference. Only `HELD` and `PENDING_APPROVAL`. More holds what is available and sends the rest for approval, in an `OPEN` year only and while the requester is still an owner. Less first reduces what waits for approval, then releases; also in `CLOSING`. Budget, year and requester never change. The total cannot go below what invoices used (`INVALID`).
 - `approve_over_budget`: `p_expected` is the waiting amount and `p_expected_amount` the total the approver saw; `STALE` if either changed.
-- `settle_reservation`: only `HELD`, year `OPEN` or `CLOSING`, actual above the held amount is refused (`INVALID`).
-- `release_reservation`: allowed in every year status, as in the POC (open question).
+- `release_reservation`: returns what is still held. Without an invoice the status becomes `RELEASED`. After an invoice this is how the provider closes the request: `SETTLED`, and `amount` drops what still waited for approval. `reject_over_budget` ends a request the same way. Allowed in every year status, as in the POC (open question).
 - Approving needs an `OPEN` year. Rejecting works in any year.
 - Reject notes are required.
+
+## Invoice functions (0010)
+
+| Function | Role | Returns |
+|---|---|---|
+| `receive_invoice(p_actor, p_provider, p_company, p_external_id, p_number, p_vendor, p_date date, p_amount numeric, p_reference)` | accounting | `{id, duplicate}` |
+| `match_invoice(p_actor, p_invoice, p_reservation, p_expected numeric)` | accounting | `{id, reservation, used, held}` |
+| `unmatch_invoice(p_actor, p_invoice, p_reason)` | accounting | `{id, reservation, held}` |
+
+- In a reservation `amount` is the request, `actual` what invoices used so far and `held` what is still reserved. While it is open, `amount = held + over + actual`. A finished one has `held = 0`.
+- Amounts include VAT, before withholding tax. The database cannot check that.
+- `receive_invoice` stands for the ERP adapter and moves no money. Provider, company and external ID together are unique: the same invoice again returns the first with `duplicate: true`, with other details it is refused (`CONFLICT`).
+- `match_invoice`: the reservation must be `HELD`, its year `OPEN` or `CLOSING`, and its budget in the company and G/L source of the invoice. `p_expected` is the held amount on the screen (`STALE` if it changed). More than the held amount is refused (`INVALID`, open question). It writes one `CONSUME` by the provider and never ends the reservation: only the provider knows if more invoices come.
+- `unmatch_invoice`: writes a negative `CONSUME` by the person. A `SETTLED` reservation opens again and first reserves what it returned (`INSUFFICIENT` if that is in use). The year must be `OPEN` or `CLOSING`.
+- Snapshot `invs`: `{id, co, sys, ext, no, vendor, on, amt, ref?, r?, by?, at?}`; `r` is the matched reservation, `by` and `at` who matched it and when.
+- `get_snapshot()` and `reset_sample_data()` wrap `get_snapshot_0009()` and `reset_sample_data_0009()`.
 
 ## Planning functions (0004)
 

@@ -73,13 +73,10 @@ test('a retry after a release says so and reserves nothing', async () => {
   expect(await reserve({ p_source_ref: 'pr_gone' })).toEqual({ id, held: 0, over: 0, status: 'RELEASED', duplicate: true });
 });
 
-test('settle and release name the provider that sent them', async () => {
+test('a release names the provider that sent it, or the person', async () => {
   const a = await reserve();
-  await t.rpc('settle_reservation', { ...acc, p_reservation: a.id, p_actual: 900, p_provider: 'D365BC', p_note: 'INV-1' });
-  expect((await entries(a.id)).slice(1)).toEqual([
-    ['CONSUME', 900, 'D365BC', 'INV-1'],
-    ['RELEASE', 100, 'D365BC', 'INV-1'],
-  ]);
+  await t.rpc('release_reservation', { ...acc, p_reservation: a.id, p_provider: 'ProcureApp', p_note: 'Cancelled' });
+  expect((await entries(a.id)).slice(1)).toEqual([['RELEASE', 1000, 'ProcureApp', 'Cancelled']]);
   const b = await reserve();
   await t.rpc('release_reservation', { ...acc, p_reservation: b.id });
   expect((await entries(b.id))[1].slice(0, 3)).toEqual(['RELEASE', 1000, 'Natcha Srisuk']);

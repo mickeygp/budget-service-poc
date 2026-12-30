@@ -6,7 +6,7 @@ import { downloadSummary } from './export.js';
 import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo, windowOf } from './replay.js';
 import { ACTIONS, followUps, margin, projectErrors, projectTotals, targetOf } from './project.js';
 import { mergeSnapshot } from './snapshot.js';
-import { REQUESTERS, TYPES } from './sources.js';
+import { ERPS, REQUESTERS, TYPES } from './sources.js';
 import { isPool, poolOf, poolTotals, splitCheck, splitNet } from './split.js';
 import View from './View.jsx';
 
@@ -237,6 +237,7 @@ export default class BudgetApp extends React.Component {
       plan: role === 'manager' || role === 'accounting',
       adjust: role === 'manager' || role === 'accounting',
       project: role === 'manager' || role === 'accounting' || role === 'approver',
+      settle: role === 'accounting' || role === 'viewer',
       form: role === 'accounting',
       fiscal: role === 'accounting',
       attributes: role === 'accounting',
@@ -276,6 +277,7 @@ export default class BudgetApp extends React.Component {
         pqErr: '',
         pqNote: '',
         pqTry: false,
+        stId: '',
         ...(o || {}),
       });
     };
@@ -341,6 +343,7 @@ export default class BudgetApp extends React.Component {
         S.adjs.filter((x) => (role === 'manager' ? x.st === 'RETURNED' && mine(x) : x.st === 'SUBMITTED')).length,
       ],
       ['use', 'Try a budget'],
+      ['settle', 'Settle', role === 'accounting' ? S.invs.filter((x) => !x.r).length : 0],
       ['history', 'History'],
       ['transfer', 'Transfer', needs.length],
       ['approval', 'Approval inbox', reqs.length],
@@ -743,7 +746,12 @@ export default class BudgetApp extends React.Component {
         act: r.act != null ? fmt(r.act) : '–',
         st: r.st,
         cls: STC[r.st],
-        note: r.st === 'PENDING_APPROVAL' ? fmt(r.held) + ' held, ' + fmt(r.over) + ' pending' : '',
+        note:
+          r.st === 'PENDING_APPROVAL'
+            ? fmt(r.held) + ' held, ' + fmt(r.over) + ' pending'
+            : r.st === 'HELD' && r.act
+              ? fmt(r.held) + ' still reserved'
+              : '',
       }));
     const laterSet = allY.filter((n) => n > 2026 && isSetIn(B, n));
     const canTransfer = live(B, y) && S.years[y] === 'OPEN' && role === 'accounting';
@@ -957,6 +965,7 @@ export default class BudgetApp extends React.Component {
             L('Amount ± transfers', fmt(s.al)),
             L('Available now', fmt(s.av), 400, avc(s.av)),
             L('Requested', fmt(o.amt)),
+            ...(o.act ? [L('Used by invoices', fmt(o.act))] : []),
             L('Already held', fmt(o.held)),
             L('Awaiting approval', fmt(o.over), 600),
             L('Available after approval', fmt(after), 600, avc(after)),
@@ -975,7 +984,7 @@ export default class BudgetApp extends React.Component {
               'approve_over_budget',
               { p_reservation: o.id, p_expected: o.over, p_expected_amount: o.amt },
               'Approved ' + fmt(o.over) + ' over-budget request',
-              o.id + ' approved, full ' + fmt(o.amt) + ' held',
+              o.id + ' approved, ' + fmt(o.held + o.over) + ' held',
             ),
           canAsk: yOpen && after < 0 && !o.wait,
           ask: () =>
@@ -1026,12 +1035,24 @@ export default class BudgetApp extends React.Component {
     const setYear = (v) =>
       act('set_year_status', { p_year: y, p_status: v, p_ack: !!S.ack }, () => set({ ack: false, toast: y + ' is now ' + v }));
     const release = (r, provider) =>
-      act('release_reservation', { p_reservation: r.id, p_provider: provider }, ({ released }) =>
-        set({ sId: '', eId: '', toast: r.id + ' released, ' + fmt(released) + ' returned to ' + nm(r.b) }),
+      act('release_reservation', { p_reservation: r.id, p_provider: provider }, ({ released, status }) =>
+        set({ eId: '', toast: r.id + (status === 'SETTLED' ? ' closed, ' : ' released, ') + fmt(released) + ' returned to ' + nm(r.b) }),
       );
     const heldSum = fmt(out.reduce((a, r) => a + r.held, 0));
     const loose = S.budgets.filter((b) => isPool(b) && this.bal(b.id, y).av > 0).map((b) => ({ b, av: this.bal(b.id, y).av }));
+    const waiting = S.invs.filter((x) => !x.r && x.on <= y + '-12-31');
     const fx = {
+      invs:
+        ys !== 'CLOSED' && waiting.length
+          ? {
+              text:
+                (waiting.length === 1 ? '1 invoice is' : waiting.length + ' invoices are') +
+                ' not matched yet, dated in ' +
+                y +
+                ' or before. After CLOSED they cannot use a reservation of this year.',
+              open: () => go('settle', { stTab: 'waiting' }),
+            }
+          : null,
       pools: ys === 'OPEN' &&
         loose.length > 0 && {
           text:
@@ -1073,6 +1094,7 @@ export default class BudgetApp extends React.Component {
         held: fmt(r.held),
         st: r.st,
         cls: STC[r.st],
+        end: r.act != null ? 'Close' : 'Release',
         rel: () => release(r),
       })),
     };
@@ -1105,9 +1127,6 @@ export default class BudgetApp extends React.Component {
         : uOver
           ? fmt(uHold) + ' will be held now. The remaining ' + fmt(uOver) + ' goes to the approver.'
           : 'Fits the budget. The full amount will be held.');
-    const sR = S.resv.find((r) => r.id === S.sId && r.st === 'HELD'),
-      sAmt = S.sAmt ?? (sR ? sR.held : 0),
-      sBad = sR && sAmt > sR.held;
     /* change the amount of a reservation: the new total, as a provider would send it */
     const open = (r) => r.st === 'HELD' || r.st === 'PENDING_APPROVAL',
       eR = S.resv.find((r) => r.id === S.eId && open(r)),
@@ -1116,29 +1135,46 @@ export default class BudgetApp extends React.Component {
       eDiff = eR ? eAmt - eR.amt : 0,
       eHold = eR ? Math.min(Math.max(eDiff, 0), Math.max(0, this.bal(eR.b, eR.y).av)) : 0,
       eCut = eR ? Math.min(Math.max(-eDiff, 0), eR.over) : 0,
+      eUsed = eR?.act || 0,
+      eLow = !!eAmt && eAmt < eUsed,
       eShut = !!eR && eDiff > 0 && S.years[eR.y] !== 'OPEN';
     const eMsg = !eR
       ? ''
       : !eAmt
         ? 'Enter the new total. To cancel the request, release it.'
-        : eShut
-          ? eR.y + ' is ' + S.years[eR.y] + ', so the amount can only go down'
-          : !eDiff
-            ? 'The amount stays the same'
-            : eDiff > 0
-              ? [eHold && fmt(eHold) + ' more will be held', eDiff > eHold && fmt(eDiff - eHold) + ' goes to the approver']
-                  .filter(Boolean)
-                  .join(', ')
-              : [eCut && fmt(eCut) + ' less waits for approval', -eDiff > eCut && fmt(-eDiff - eCut) + ' will be returned']
-                  .filter(Boolean)
-                  .join(', ');
+        : eLow
+          ? 'Invoices already used ' + fmt(eUsed) + ', so the total cannot be lower'
+          : eShut
+            ? eR.y + ' is ' + S.years[eR.y] + ', so the amount can only go down'
+            : !eDiff
+              ? 'The amount stays the same'
+              : eDiff > 0
+                ? [eHold && fmt(eHold) + ' more will be held', eDiff > eHold && fmt(eDiff - eHold) + ' goes to the approver']
+                    .filter(Boolean)
+                    .join(', ')
+                : [eCut && fmt(eCut) + ' less waits for approval', -eDiff > eCut && fmt(-eDiff - eCut) + ' will be returned']
+                    .filter(Boolean)
+                    .join(', ');
+    /* an invoice as the ERP would send it */
+    const ivNos = S.invs.map((x) => /^INV-TEST-(\d+)$/.exec(x.no)).filter(Boolean),
+      iv = {
+        src: ERPS[0],
+        co: COS[0],
+        no: 'INV-TEST-' + String(Math.max(0, ...ivNos.map((m) => +m[1])) + 1).padStart(3, '0'),
+        vendor: 'Vendor X',
+        on: today(),
+        amt: 0,
+        ref: '',
+        ...S.iv,
+      },
+      ivSet = (k) => (e) => set({ iv: { ...S.iv, [k]: e.target.value } });
     const us = {
       who: uWho,
       pickWho: role === 'accounting',
-      setWho: (e) => set({ uWho: e.target.value, uB: '', sId: '', eId: '', toast: '' }),
+      setWho: (e) => set({ uWho: e.target.value, uB: '', eId: '', toast: '' }),
       people: PEOPLE.map((n) => ({ n })),
       dept: PD[uWho],
-      setY: (e) => set({ y: e.target.value, sId: '', eId: '', toast: '' }),
+      setY: (e) => set({ y: e.target.value, eId: '', toast: '' }),
       empty: !uList.length,
       has: !!uPick,
       list: uList.map(({ b, s }) => {
@@ -1222,12 +1258,11 @@ export default class BudgetApp extends React.Component {
           act: r.act != null ? fmt(r.act) : '–',
           st: r.st,
           cls: STC[r.st],
-          canS: r.st === 'HELD' && yst !== 'CLOSED',
-          canR: r.st === 'HELD' || r.st === 'PENDING_APPROVAL',
-          bg: (sR || eR)?.id === r.id ? '#E2ECF6' : '#FFFFFF',
-          settle: () => set({ sId: r.id, sAmt: undefined, eId: '', toast: '' }),
+          canR: open(r),
+          end: r.act != null ? 'Close' : 'Release',
+          bg: eR?.id === r.id ? '#E2ECF6' : '#FFFFFF',
           canE: open(r) && yst !== 'CLOSED',
-          edit: () => set({ eId: r.id, eAmt: undefined, eNote: '', sId: '', toast: '' }),
+          edit: () => set({ eId: r.id, eAmt: undefined, eNote: '', toast: '' }),
           rel: () => release(r, sender(r)),
         })),
       eOn: !!eR,
@@ -1237,10 +1272,10 @@ export default class BudgetApp extends React.Component {
       setE: (e) => set({ eAmt: num(e.target.value) }),
       eNote: S.eNote || '',
       setENote: ev('eNote'),
-      eOff: !eAmt || eShut || (!eDiff && !eNote),
+      eOff: !eAmt || eLow || eShut || (!eDiff && !eNote),
       eClose: () => set({ eId: '' }),
       eMsg,
-      ec: eShut ? '#A3231B' : '#44515B',
+      ec: eShut || eLow ? '#A3231B' : '#44515B',
       eGo: () =>
         act(
           'update_reservation',
@@ -1248,30 +1283,151 @@ export default class BudgetApp extends React.Component {
           ({ id, held, over }) =>
             set({ eId: '', toast: id + ' updated: ' + fmt(held) + ' held' + (over ? ', ' + fmt(over) + ' waiting for approval' : '') }),
         ),
-      sOn: !!sR,
-      sId: sR ? sR.id : '',
-      sHeld: sR ? fmt(sR.held) : '',
-      sAmt: inp(sAmt),
-      setS: (e) => set({ sAmt: num(e.target.value) }),
-      sOff: !sAmt || sBad,
-      sClose: () => set({ sId: '' }),
-      sMsg: !sR
-        ? ''
-        : sBad
-          ? 'The actual is higher than the reserved amount. The rule for this case is not decided yet.'
-          : sAmt
-            ? fmt(sAmt) + ' consumed, ' + fmt(sR.held - sAmt) + ' returned to ' + nm(sR.b)
-            : 'Enter the actual amount',
-      sc: sBad ? '#A3231B' : '#44515B',
-      sGo: () =>
-        act(
-          'settle_reservation',
-          { p_reservation: sR.id, p_actual: sAmt, p_provider: gla(byId(sR.b).gl).src },
-          ({ id, actual, released }) =>
-            set({ sId: '', toast: id + ' settled at ' + fmt(actual) + (released ? ', ' + fmt(released) + ' released' : '') }),
-        ),
+      inv: role === 'accounting' && {
+        srcs: ERPS,
+        src: iv.src,
+        setSrc: ivSet('src'),
+        cos: COS,
+        co: iv.co,
+        setCo: ivSet('co'),
+        no: iv.no,
+        setNo: ivSet('no'),
+        vendor: iv.vendor,
+        setVendor: ivSet('vendor'),
+        on: iv.on,
+        setOn: ivSet('on'),
+        amt: inp(iv.amt),
+        setAmt: (e) => set({ iv: { ...S.iv, amt: num(e.target.value) } }),
+        ref: iv.ref,
+        setRef: ivSet('ref'),
+        off: !iv.amt || !iv.no.trim() || !iv.vendor.trim() || !iv.on,
+        go: () =>
+          act(
+            'receive_invoice',
+            {
+              p_provider: iv.src,
+              p_company: iv.co,
+              p_external_id: 'test_' + iv.no.trim().toLowerCase(),
+              p_number: iv.no.trim(),
+              p_vendor: iv.vendor.trim(),
+              p_date: iv.on,
+              p_amount: iv.amt,
+              p_reference: iv.ref.trim(),
+            },
+            ({ duplicate }) =>
+              set({
+                iv: undefined,
+                toast: iv.no.trim() + (duplicate ? ' was already sent. Nothing was added.' : ' arrived. Match it in Settle.'),
+              }),
+          ),
+      },
     };
     us.noRows = !us.rows.length;
+
+    /* settle: match the invoices of the ERP */
+    const stM = S.stTab === 'matched',
+      stI = role === 'accounting' && S.invs.find((x) => x.id === S.stId && !!x.r === stM),
+      stQ = (S.stQ || '').trim().toLowerCase(),
+      stSame = (r) => !!stI.ref && [r.id, r.ref].some((k) => k.toLowerCase() === stI.ref.toLowerCase());
+    const stList =
+      stI && !stM
+        ? S.resv
+            .filter((r) => r.st === 'HELD' && S.years[r.y] !== 'CLOSED' && coOf(r.b) === stI.co && gla(byId(r.b).gl).src === stI.sys)
+            .filter((r) => !stQ || [r.id, docOf(r), r.by, nm(r.b), r.note].join(' ').toLowerCase().includes(stQ))
+            .sort((a, b) => stSame(b) - stSame(a) || a.at.localeCompare(b.at))
+        : [];
+    const stR = stList.find((r) => r.id === S.stR),
+      stBad = !!stR && stI.amt > stR.held,
+      stOf = stI && stM && S.resv.find((r) => r.id === stI.r),
+      stBack = stOf && stOf.st === 'SETTLED' ? stOf.amt - stOf.act : 0;
+    const settleView = {
+      matched: stM,
+      canAct: role === 'accounting',
+      tabs: [
+        ['waiting', 'Waiting (' + S.invs.filter((x) => !x.r).length + ')'],
+        ['matched', 'Matched'],
+      ].map(([k, label]) => ({ label, on: stM === (k === 'matched'), go: () => set({ stTab: k, stId: '', toast: '' }) })),
+      rows: S.invs
+        .filter((x) => !!x.r === stM)
+        .sort((a, b) => (stM ? b.at.localeCompare(a.at) : a.on.localeCompare(b.on)))
+        .map((x) => {
+          const r = stM && S.resv.find((k) => k.id === x.r);
+          return {
+            id: x.id,
+            no: x.no,
+            vendor: x.vendor,
+            sys: x.sys,
+            co: x.co,
+            on: x.on,
+            ref: x.ref || '–',
+            amt: fmt(x.amt),
+            sel: x.id === stI?.id,
+            act: r && S.years[r.y] === 'CLOSED' ? null : () => set({ stId: x.id, stQ: '', stR: '', stWhy: '', toast: '' }),
+            ...(r && {
+              rsv: r.id,
+              st: r.st,
+              cls: STC[r.st],
+              budget: nm(r.b) + ', ' + r.y,
+              by: x.by,
+              at: x.at,
+              open: () => go('detail', { bid: r.b, y: r.y, tab: 'reservations' }),
+            }),
+          };
+        }),
+      pick: stI &&
+        !stM && {
+          no: stI.no,
+          amt: fmt(stI.amt),
+          co: stI.co,
+          sys: stI.sys,
+          q: S.stQ || '',
+          setQ: ev('stQ'),
+          list: stList.map((r) => ({
+            id: r.id,
+            doc: r.sys + ' · ' + r.ref,
+            who: [r.type, r.by].filter(Boolean).join(' · '),
+            budget: nm(r.b),
+            y: String(r.y),
+            used: fmt(r.act || 0),
+            held: fmt(r.held),
+            hint: stSame(r),
+            on: r.id === stR?.id,
+            pick: () => set({ stR: r.id, toast: '' }),
+          })),
+          bad: stBad,
+          msg: !stR
+            ? 'Select the reservation this invoice uses.'
+            : stBad
+              ? 'The invoice is higher than the ' + fmt(stR.held) + ' still reserved. The rule for this case is not decided yet.'
+              : fmt(stI.amt) + ' will be used. ' + fmt(stR.held - stI.amt) + ' stays reserved until ' + stR.sys + ' closes the request.',
+          off: !stR || stBad,
+          go: () =>
+            act('match_invoice', { p_invoice: stI.id, p_reservation: stR.id, p_expected: stR.held }, ({ reservation, used, held }) =>
+              set({
+                stId: '',
+                toast: stI.no + ' matched to ' + reservation + ': ' + fmt(used) + ' used, ' + fmt(held) + ' still reserved',
+              }),
+            ),
+          cancel: () => set({ stId: '' }),
+        },
+      undo: stOf && {
+        no: stI.no,
+        msg:
+          fmt(stI.amt) +
+          ' goes back to reserved on ' +
+          stOf.id +
+          '.' +
+          (stOf.st === 'SETTLED' ? ' The request opens again and reserves the ' + fmt(stBack) + ' it returned.' : ''),
+        why: S.stWhy || '',
+        setWhy: ev('stWhy'),
+        off: !(S.stWhy || '').trim(),
+        go: () =>
+          act('unmatch_invoice', { p_invoice: stI.id, p_reason: S.stWhy.trim() }, ({ reservation }) =>
+            set({ stId: '', toast: stI.no + ' waits again, ' + reservation + ' is open' }),
+          ),
+        cancel: () => set({ stId: '' }),
+      },
+    };
 
     /* history */
     const hT = S.hTab || 'use',
@@ -1375,7 +1531,7 @@ export default class BudgetApp extends React.Component {
           ? [
               ['Held now', uSum((r) => (open(r) ? r.held : 0))],
               ['Pending approval', uSum((r) => r.over)],
-              ['Actual', uSum((r) => r.act || 0)],
+              ['Used', uSum((r) => r.act || 0)],
             ].map(([k, v]) => ({ k, v }))
           : hT === 'log'
             ? [
@@ -2731,6 +2887,7 @@ export default class BudgetApp extends React.Component {
         attributes: scr === 'attributes',
         prep: scr === 'prep',
         use: scr === 'use',
+        settle: scr === 'settle',
         split: scr === 'split',
         history: scr === 'history',
         plan: scr === 'plan',
@@ -2743,6 +2900,7 @@ export default class BudgetApp extends React.Component {
       at,
       pr,
       us,
+      st: settleView,
       hi,
       su,
       sp: scr === 'split' ? splitScreen() : null,

@@ -171,10 +171,8 @@ test('an update of a waiting reservation takes away what waits first', async () 
   expect(await at(100000)).toBe('60,000 less waits for approval, 20,000 will be returned');
 });
 
-test('settle names the G/L source of the budget, release the provider or nobody', async () => {
-  const { us } = await view({ ...ONANONG, sId: 'RSV-2147', sAmt: 100 });
-  expect(await sent(us.sGo)).toMatchObject(['settle_reservation', { p_provider: 'Peak' }]);
-  calls.length = 0;
+test('release names the provider or nobody', async () => {
+  const { us } = await view(ONANONG);
   expect(await sent(us.rows.find((r) => r.id === 'RSV-2147').rel)).toMatchObject(['release_reservation', { p_provider: 'ProcureApp' }]);
   calls.length = 0;
   const { fx } = await view({ screen: 'fiscal', y: 2026 });

@@ -102,37 +102,23 @@ describe('reserve', () => {
   });
 });
 
-describe('settle and release', () => {
-  test('settle consumes the actual and returns the rest', async () => {
-    const { id } = await reserve({ p_amount: 20000 });
-    const b0 = await t.bal(TRAVEL, 2026);
-    expect(await t.rpc('settle_reservation', { p_actor: 'owner', p_reservation: id, p_actual: 19500.25 })).toMatchObject({
-      released: 499.75,
-    });
-    const b1 = await t.bal(TRAVEL, 2026);
-    expect(b1.consumed - b0.consumed).toBe(19500.25);
-    expect(b1.available - b0.available).toBeCloseTo(499.75, 2);
-    await refused('settle_reservation', { p_actor: 'owner', p_reservation: id, p_actual: 1 }, 'WRONG_STATUS');
-    await refused('release_reservation', { p_actor: 'owner', p_reservation: id }, 'WRONG_STATUS');
-  });
-
-  test('an actual above the reservation is refused', async () => {
-    const { id } = await reserve();
-    await refused('settle_reservation', { p_actor: 'accounting', p_reservation: id, p_actual: 1000.01 }, 'INVALID');
-  });
-
-  test('CLOSING still takes actuals, CLOSED does not, release always works', async () => {
+// Invoices, which end a reservation too, are in invoices.test.js.
+describe('release', () => {
+  test('returns everything once, in every year status', async () => {
     const [a, b] = [await reserve(), await reserve()];
+    expect(await t.rpc('release_reservation', { p_actor: 'owner', p_reservation: a.id })).toEqual({
+      id: a.id,
+      released: 1000,
+      status: 'RELEASED',
+    });
+    await refused('release_reservation', { p_actor: 'owner', p_reservation: a.id }, 'WRONG_STATUS');
     await close(2026, 'CLOSING');
-    await t.rpc('settle_reservation', { p_actor: 'accounting', p_reservation: a.id, p_actual: 1000 });
     await t.rpc('set_year_status', { p_actor: 'accounting', p_year: 2026, p_status: 'CLOSED', p_ack: true });
-    await refused('settle_reservation', { p_actor: 'accounting', p_reservation: b.id, p_actual: 1 }, 'YEAR_NOT_OPEN');
-    expect(await t.rpc('release_reservation', { p_actor: 'accounting', p_reservation: b.id })).toEqual({ id: b.id, released: 1000 });
+    expect(await t.rpc('release_reservation', { p_actor: 'accounting', p_reservation: b.id })).toMatchObject({ released: 1000 });
   });
 
   test('an owner cannot touch a reservation of someone else', async () => {
     await refused('release_reservation', { p_actor: 'owner', p_reservation: 'RSV-2129' }, 'FORBIDDEN');
-    await refused('settle_reservation', { p_actor: 'owner', p_reservation: 'RSV-2129', p_actual: 1 }, 'FORBIDDEN');
     await refused('release_reservation', { p_actor: 'owner', p_reservation: 'RSV-0' }, 'NOT_FOUND');
   });
 });

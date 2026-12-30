@@ -54,7 +54,8 @@ Consumer systems ──► Budget Service ──► Adapter ──► D365BC / P
 | Request ID | เลข reservation (`RSV-…`) ที่ Budget Service สร้างและคืนให้ provider ใช้อ้างอิงต่อ |
 | Usage / Log | Usage คือใครขอตัดงบเท่าไร 1 แถวต่อ 1 คำขอ ส่วน log คือทุก action ที่เกิดขึ้น |
 | Reserve | กันเงินไว้ก่อนใช้จริง |
-| Settle | ปิดรายการจองด้วยยอดจริง: `CONSUME` ตามจริง และ `RELEASE` ส่วนที่เหลือ เช่น จอง 200,000 ใช้จริง 195,000 คืน 5,000 |
+| Match | จับคู่ invoice จาก ERP กับ reservation: `CONSUME` ตามยอด invoice 1 reservation มีได้หลาย invoice |
+| Close / Settle | ระบบต้นทางปิดคำขอที่มี invoice แล้ว: `RELEASE` ส่วนที่เหลือ เช่น จอง 200,000 ใช้จริง 195,000 คืน 5,000 |
 | Release | คืนเงินที่จองกลับเข้างบ เพราะยกเลิกหรือใช้ไม่หมด |
 | Transfer | ย้ายเงินระหว่าง budget |
 | Pool | งบที่กันเงินก้อนไว้ก่อนโดยยังไม่มี G/L account ใช้หรือจองไม่ได้จนกว่าจะ Split |
@@ -72,6 +73,7 @@ LedgerEntry         append-only: ALLOCATE | ADJUST | TRANSFER_IN | TRANSFER_OUT
                                  | RESERVE | RELEASE | CONSUME, note?
 Reservation         budgetId, year, amount, held, over, status, sourceSystem (provider), sourceRef (provider ID),
                     type, note?, requester
+ErpInvoice          company, source, externalId, number, vendor, date, amount, reference?, reservationId?, matchedBy, matchedAt
 Transfer            from, to, year, amount, reason, status, decision
 Split               pool, year, note, lines[] (งบใหม่ + ยอด)
 Plan                company, department, year, lines[], versions[], status
@@ -148,7 +150,8 @@ Available = Amount − Reserved − Consumed
 1. ยอดพอ: จองเต็มจำนวน สถานะ `HELD`
 2. ยอดไม่พอ: จองเท่าที่มีทันที ส่วนเกินส่งให้ Approver สถานะ `PENDING_APPROVAL` **[ยืนยัน]**
 3. Approver เลือก approve ให้เกิน, ขอให้ transfer มาก่อน หรือ reject (ต้องมีเหตุผล และคืนส่วนที่จองไว้)
-4. Actual กลับมา: `CONSUME` และ `RELEASE` ส่วนที่เหลือ สถานะ `SETTLED`
+4. Invoice จาก ERP เข้ามา บัญชีจับคู่กับ reservation: `CONSUME` ส่วนที่เหลือยังจองอยู่
+5. ระบบต้นทางปิดคำขอ: `RELEASE` ส่วนที่เหลือ สถานะ `SETTLED`
 
 ตัดงบตาม **budget year ของ reservation** ไม่ดู posting date **[ยืนยัน]**
 
@@ -160,10 +163,20 @@ Available = Amount − Reserved − Consumed
 - `provider + provider ID` ห้ามซ้ำ ส่งซ้ำด้วย budget, ปี และยอดเดิมต้องไม่จองซ้ำ ถ้าต่างไปให้ปฏิเสธ (`CONFLICT`) และใช้ update แทน **[สมมติ]**
 - 1 provider ID ต่อ 1 การจอง ถ้าใช้หลาย budget หรือจองใหม่หลัง release ต้องใช้ ID ใหม่ **[สมมติ]**
 
+**Invoice และการปิดคำขอ**
+
+- ยอดจริงมาจาก ERP เป็น invoice เข้าหน้า Settle แล้ว Accounting จับคู่กับ `RSV-…` **[ยืนยัน]** 1 reservation มีได้หลาย invoice **[ยืนยัน]**
+- Accounting ไม่ต้องบอกว่าเป็นใบสุดท้าย ระบบต้นทางเป็นคนปิด เพราะรู้ว่า PO จบหรือยัง **[ยืนยัน]** ส่วนที่เหลืออยู่ใน Reserved จนกว่าจะปิด จึงไม่มียอด On hold แยก
+- ของจริงต้องส่ง callback ให้ระบบต้นทางทุกครั้งที่ match หรือ undo พร้อม Used รวมและ Reserved ที่เหลือ **[สมมติ]** POC ยังไม่ส่ง ให้กด Close ใน Try a budget แทน
+- ทุกยอดรวม VAT และยังไม่หัก WHT **[ยืนยัน]** ใช้กับ POC ไปก่อน
+- Invoice กับ budget ต้องอยู่ company และ G/L source เดียวกัน ยอดเกินที่จองอยู่จับคู่ไม่ได้ **[สมมติ]**
+- Undo match ได้โดยใส่เหตุผล Ledger เพิ่ม `CONSUME` ติดลบ ถ้าคำขอปิดแล้วจะเปิดใหม่และจองส่วนที่คืนไปกลับมา ถ้าเงินถูกใช้แล้วทำไม่ได้ **[สมมติ]**
+
 **Update**
 
 - Provider เปลี่ยนยอดที่จองไว้ได้ **[ยืนยัน]** โดยส่งยอดรวมใหม่กับ note ระบบจองเพิ่มหรือคืนเฉพาะส่วนต่าง ส่วนที่งบไม่พอรอ Approver
 - ลดยอด: ลดส่วนที่รอ approve ก่อน แล้วจึงคืนเข้างบ
+- ยอดรวมใหม่ต้องไม่ต่ำกว่าที่ invoice ใช้ไปแล้ว
 - แก้ได้เฉพาะ `HELD` และ `PENDING_APPROVAL` ปีที่ `CLOSING` ลดได้อย่างเดียว **[สมมติ]**
 - เพิ่มยอดได้เฉพาะตอนที่ requester ยังเป็น owner ของงบ ลดยอดหรือ release ได้เสมอ **[สมมติ]**
 - เปลี่ยน budget, ปี หรือ requester ไม่ได้ ให้ release แล้วจองใหม่ **[สมมติ]**
@@ -244,6 +257,7 @@ Manager ส่ง PRJ-001 ──► Approver approve (ยอดเงินย�
 | `CLOSED` | ไม่ได้ | ไม่ได้ |
 
 - Accounting เป็นคนสั่งปิดปี ก่อน `CLOSED` ต้อง release รายการค้าง หรือยืนยันว่าจะจัดการเอง
+- ก่อนปิดปี ระบบเตือนถ้ามี invoice ที่ยังไม่จับคู่ แต่ไม่ block **[สมมติ]**
 - ก่อนเปลี่ยนเป็น `CLOSING` ระบบเตือนถ้ามี Pool ที่ยังมียอดเหลือ แต่ไม่ block **[สมมติ]**
 - "Prepare next year" ช่วยตั้งยอดปีถัดไปทั้งหมดในครั้งเดียว เลือก Continue, Skip หรือ End ต่อ budget
 
@@ -260,7 +274,8 @@ Manager ส่ง PRJ-001 ──► Approver approve (ยอดเงินย�
 | Plan budget, Adjust budget | List, edit, review, view และ Versions |
 | History | แยก tab **Use** (1 แถวต่อ 1 คำขอ ยอดล่าสุด), **Log** (ทุก action) และ **Transfer** (รวม Split) Use และ Log filter ตาม provider กับ type ได้ |
 | Transfer, Approval inbox, Fiscal year, Prepare next year, Attributes | ตาม flow ด้านบน |
-| Try a budget | หน้าทดสอบ แทน consumer system |
+| Settle | จับคู่ invoice จาก ERP กับ reservation และ Undo match Viewer อ่านได้อย่างเดียว |
+| Try a budget | หน้าทดสอบ แทน consumer system และ ERP |
 
 Profile และตัวสลับ role อยู่มุมขวาบน
 
@@ -306,6 +321,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | `src/sources.js` | รายการ provider และ type ที่ใช้ได้ เช็กที่ server ก่อนเรียก database |
 | `src/snapshot.js` | รวมข้อมูลใหม่จาก server กับ draft ที่กำลังพิมพ์ |
 | `src/split.js`, `src/SplitPool.jsx` | การเช็กและยอดของ Pool กับหน้า Split |
+| `src/Settle.jsx` | หน้า Settle และฟอร์มจำลอง invoice จาก ERP |
 | `src/project.js`, `src/ProjectRequest.jsx` | การเช็กและยอดของ Project Request กับหน้าจอ |
 | `src/replay.js` | ช่วงวันและการตัด ledger ตามวันของ Budget Summary |
 | `src/export.js` | สร้าง file Excel ของ Budget Summary |
@@ -319,7 +335,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 - `bal(budgetId, year, entries?)` คำนวณยอดที่แสดงจาก ledger ส่วน database ใช้ `budget_balance()` ซึ่งเป็นตัวตัดสิน
 - `act(fn, args, after, failed)` เรียก database function และ `touch()` / `flush()` บันทึก draft ของ Plan, Adjust และ Project Request อัตโนมัติ
 - `renderVals()` ยาวมาก สร้าง view model ให้ `View` แบ่งด้วย comment เช่น `/* transfer */`
-- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `su` Budget Summary, `us` Try a budget, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal, `sp` Split, `pq` Project Request
+- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `su` Budget Summary, `us` Try a budget, `st` Settle, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal, `sp` Split, `pq` Project Request
 - เวลาของรายการใหม่มาจาก database แต่ยังมีเลขปี 2026/2027 hard-code อยู่หลายจุด
 
 ข้อจำกัดที่**ห้ามยกไป production**:
@@ -353,20 +369,22 @@ Browser ──► Server Action ──► Postgres function ──► tables
 ควรได้คำตอบก่อนทำ API:
 
 1. Actual สูงกว่ายอดที่จอง: หักตามจริงเลย หรือต้อง approve ส่วนเกินก่อน? POC block ไว้
-2. D365BC และ Peak ส่ง request ID (`RSV-…`) กลับมาพร้อม actual ได้ไหม? ถ้าไม่ได้จะจับคู่อย่างไร?
+2. D365BC และ Peak ส่ง invoice ออกมาได้ครบตาม `receive_invoice` ไหม ส่งตอนบันทึกหรือตอนจ่าย และเก็บ `RSV-…` ได้ไหม? ตอนนี้บัญชีจับคู่เอง
 3. ยอดใน Plan และ Adjust จบที่ Accounting หรือต้องผ่าน Approver อีกชั้น?
 4. รายการใช้จ่ายสกุลอื่นใช้ rate วันจองหรือวัน settle และส่วนต่าง FX ตัดงบไหม?
 5. Approval matrix ตามยอดเงินเป็นอย่างไร? ตอนนี้ mock
+6. งบใช้ยอดรวม VAT ทุก company ได้ไหม? ถ้าขอคืน VAT ได้ ยอดงบอาจไม่ตรงกับ G/L
+7. Credit note หรือ invoice ที่ถูกยกเลิกหลังจับคู่แล้วทำอย่างไร? POC ให้ Undo match เอง
 
 ตัดสินทีหลังได้:
 
-6. Transfer ข้าม G/L source ได้ไหม และ Budget Owner ขอ transfer เองได้ไหม?
-7. ปีใหม่เปิดให้จองทันทีที่ตั้งยอด หรือเริ่ม 1 มกราคม? POC เปิดทันที
-8. Plan ใช้แทน Prepare next year ได้เลยไหม หรือเก็บไว้ทั้งคู่?
-9. ต้อง sync ยอดงบไป G/L Budget ใน ERP ไหม?
-10. Manager ถอนคำขอที่ส่งแล้วได้ไหม? POC ยังไม่มี
-11. History ต้องมี tab สำหรับการเปลี่ยนยอดและแก้ข้อมูล budget ไหม?
-12. Release ในปีที่ `CLOSED` ได้ไหม? POC ยังทำได้ แต่ตารางปีงบไม่ได้พูดถึง
+8. Transfer ข้าม G/L source ได้ไหม และ Budget Owner ขอ transfer เองได้ไหม?
+9. ปีใหม่เปิดให้จองทันทีที่ตั้งยอด หรือเริ่ม 1 มกราคม? POC เปิดทันที
+10. Plan ใช้แทน Prepare next year ได้เลยไหม หรือเก็บไว้ทั้งคู่?
+11. ต้อง sync ยอดงบไป G/L Budget ใน ERP ไหม?
+12. Manager ถอนคำขอที่ส่งแล้วได้ไหม? POC ยังไม่มี
+13. History ต้องมี tab สำหรับการเปลี่ยนยอดและแก้ข้อมูล budget ไหม?
+14. Release ในปีที่ `CLOSED` ได้ไหม? POC ยังทำได้ แต่ตารางปีงบไม่ได้พูดถึง
 
 ## 11. ถ้าจะเริ่มทำของจริง
 
