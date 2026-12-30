@@ -1258,10 +1258,11 @@
    "st": "HELD",
    "at": "2026-12-02",
    "sys": "ProcureApp",
-   "ref": "pr_26_0402",
+   "ref": "PR-0402-1",
    "by": "Teerapat Sukjai",
    "fx": "from USD 2,000",
-   "type": "Purchase Request"
+   "type": "Purchase Request",
+   "mgd": true
   },
   {
    "id": "RSV-2040",
@@ -1347,9 +1348,10 @@
    "st": "HELD",
    "at": "2026-11-04",
    "sys": "ProcureApp",
-   "ref": "pr_26_0366",
+   "ref": "PR-0366-1",
    "by": "Pakorn Wattanakul",
-   "type": "Purchase Request"
+   "type": "Purchase Request",
+   "mgd": true
   },
   {
    "id": "RSV-2021",
@@ -2089,9 +2091,14 @@
    "on": "2026-07-28",
    "amt": 405500,
    "ref": "PO-26-0098",
-   "r": "RSV-2040",
    "by": "Natcha Srisuk",
-   "at": "2026-07-31 11:20"
+   "at": "2026-07-31 11:20",
+   "m": [
+    {
+     "r": "RSV-2040",
+     "amt": 405500
+    }
+   ]
   },
   {
    "id": "ACT-002",
@@ -2137,5 +2144,61 @@
    "amt": 42000,
    "ref": "pr_26_0384"
   }
- ]
+ ],
+ "prs": [
+  {
+   "id": "PR-0402",
+   "y": 2026,
+   "co": "Company A",
+   "dept": "IT",
+   "by": "Teerapat Sukjai",
+   "title": "Design licenses",
+   "vendor": "Vendor A",
+   "need": "2027-01-10",
+   "st": "APPROVED",
+   "at": "2026-12-02 10:20",
+   "dBy": "Anan Phromsiri",
+   "dAt": "2026-12-03 14:05",
+   "lines": [
+    {
+     "id": "PR-0402-1",
+     "item": "Design license, 1 year",
+     "qty": 10,
+     "price": 7000,
+     "b": "bgt_p93dz6hw",
+     "co": "Company A",
+     "src": "D365BC",
+     "r": "RSV-2151"
+    }
+   ]
+  },
+  {
+   "id": "PR-0366",
+   "y": 2026,
+   "co": "Company A",
+   "dept": "MKT",
+   "by": "Pakorn Wattanakul",
+   "title": "Launch booth screens",
+   "vendor": "Vendor A",
+   "need": "2027-01-15",
+   "st": "APPROVED",
+   "at": "2026-11-04 10:20",
+   "dBy": "Siriporn Chaiwat",
+   "dAt": "2026-11-05 09:30",
+   "lines": [
+    {
+     "id": "PR-0366-1",
+     "item": "Display screen",
+     "qty": 5,
+     "price": 30000,
+     "b": "bgt_2tr9e5cd",
+     "co": "Company A",
+     "src": "D365BC",
+     "r": "RSV-2136"
+    }
+   ]
+  }
+ ],
+ "pos": [],
+ "grs": []
 }

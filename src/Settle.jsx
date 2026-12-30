@@ -42,7 +42,7 @@ export default function Settle({ s }) {
     <>
       <div>
         <h1 style={{ margin: '0', fontSize: '26px', fontWeight: '600' }}>Settle</h1>
-        <div>Match each ERP invoice to the reservation it uses. Amounts are in THB with VAT, before withholding tax.</div>
+        <div>Match each ERP invoice to the reservations it uses. Amounts are in THB with VAT, before withholding tax.</div>
       </div>
       <div
         role="tablist"
@@ -90,13 +90,18 @@ export default function Settle({ s }) {
                   <Invoice r={r} />
                   {s.matched ? (
                     <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <button className="l" style={{ padding: '0' }} onClick={r.open}>
-                          {r.rsv}
-                        </button>
-                        <span className={`c ${r.cls}`}>{r.st}</span>
-                      </div>
-                      <div style={soft}>{r.budget}</div>
+                      {r.parts.map((m) => (
+                        <div key={m.id}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <button className="l" style={{ padding: '0' }} onClick={m.open}>
+                              {m.id}
+                            </button>
+                            <span className={`c ${m.cls}`}>{m.st}</span>
+                            {m.amt}
+                          </div>
+                          <div style={soft}>{m.budget}</div>
+                        </div>
+                      ))}
                     </td>
                   ) : null}
                   {s.matched ? (
@@ -134,12 +139,13 @@ function Match({ p }) {
       <h2 style={{ margin: '0', fontSize: '18px', fontWeight: '600' }}>
         Match {p.no}, {p.amt} THB
       </h2>
+      {p.warn ? <div style={{ background: '#FCEACB', color: '#5E3600', borderRadius: '6px', padding: '8px 12px' }}>{p.warn}</div> : null}
       <div style={{ maxWidth: '480px' }}>
         <label htmlFor="st1">Find a reservation</label>
-        <input id="st1" className="f" placeholder="PR, RSV, budget or requester" value={p.q} onChange={p.setQ} />
+        <input id="st1" className="f" placeholder="PO, PR, RSV, budget or requester" value={p.q} onChange={p.setQ} />
       </div>
       {p.list.length ? (
-        <div style={{ overflow: 'auto', maxHeight: '300px' }}>
+        <div style={{ overflow: 'auto', maxHeight: '420px' }}>
           <table className="t" style={{ minWidth: '640px' }}>
             <thead>
               <tr>
@@ -147,10 +153,10 @@ function Match({ p }) {
                 <th scope="col">Request</th>
                 <th scope="col">Budget</th>
                 <th scope="col" className="n">
-                  Used
+                  Still reserved
                 </th>
                 <th scope="col" className="n">
-                  Still reserved
+                  This invoice
                 </th>
               </tr>
             </thead>
@@ -166,7 +172,7 @@ function Match({ p }) {
                         cursor: 'pointer',
                       }}
                     >
-                      <input type="radio" name="st-rsv" checked={r.on} onChange={r.pick} style={{ width: '18px', height: '18px' }} />
+                      <input type="checkbox" checked={r.on} onChange={r.pick} style={{ width: '18px', height: '18px' }} />
                       <span className="m">{r.id}</span>
                     </label>
                     {r.hint ? <span className="c blue">Same reference</span> : null}
@@ -174,13 +180,30 @@ function Match({ p }) {
                   <td>
                     {r.doc}
                     <div style={soft}>{r.who}</div>
+                    {r.refs ? <div style={soft}>{r.refs}</div> : null}
                   </td>
                   <td>
                     {r.budget}
                     <div style={soft}>{r.y}</div>
                   </td>
-                  <td className="n">{r.used}</td>
-                  <td className="n">{r.held}</td>
+                  <td className="n">
+                    {r.held}
+                    <div style={soft}>{r.used} used</div>
+                  </td>
+                  <td className="n">
+                    {r.on ? (
+                      <input
+                        className="f"
+                        aria-label={`Amount for ${r.id}`}
+                        inputMode="numeric"
+                        value={r.amt}
+                        onChange={r.setAmt}
+                        style={{ width: '120px', textAlign: 'right' }}
+                      />
+                    ) : (
+                      '–'
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -1,6 +1,6 @@
-# Budget Service: knowledge สำหรับ Claude Code
+# procureApp และ Budget Service: knowledge สำหรับ Claude Code
 
-สรุป ณ 2026-12-25 จาก grooming doc (2026-12-22) และการ groom ต่อผ่าน prototype
+สรุป ณ 2026-12-30 จาก grooming doc (2026-12-22) และการ groom ต่อผ่าน prototype
 ถ้า doc เดิมขัดกับไฟล์นี้ ให้ยึดไฟล์นี้ (ดูหัวข้อ 9)
 
 ระดับความแน่ใจที่ใช้ในไฟล์นี้:
@@ -30,6 +30,9 @@
 
 ## 3. ระบบนี้คืออะไร
 
+POC นี้ชื่อ **procureApp** มี 3 เมนู **[ยืนยัน]:** Project (Project Request เดิม), Process (PR, PO, GR) และ Budget (Budget Service ทุกหน้าที่เหลือ)
+Process กับ Budget Service จะแยกเป็นคนละ app ในอนาคต **[ยืนยัน]** ตอนนี้อยู่ repo และ database เดียวกัน แต่แยก table กับ function และคุยกันผ่าน 4 function เท่านั้น (ดู Process ในหัวข้อ 6)
+
 Budget Service คือ **budget control** (commitment / encumbrance accounting) ไม่ใช่ FP&A และไม่ใช่ระบบลงบัญชี ทุกการใช้จ่ายต้องผ่าน service นี้ **[ยืนยัน]**
 
 ```text
@@ -54,6 +57,8 @@ Consumer systems ──► Budget Service ──► Adapter ──► D365BC / P
 | Request ID | เลข reservation (`RSV-…`) ที่ Budget Service สร้างและคืนให้ provider ใช้อ้างอิงต่อ |
 | Usage / Log | Usage คือใครขอตัดงบเท่าไร 1 แถวต่อ 1 คำขอ ส่วน log คือทุก action ที่เกิดขึ้น |
 | Reserve | กันเงินไว้ก่อนใช้จริง |
+| PR / PO / GR | ใบขอซื้อ, ใบสั่งซื้อ และใบรับของ ใน Process |
+| To order | รายการใน PR ที่ approve แล้วและยังสั่งไม่ครบ เลือกมารวมหรือแยกเป็น PO ได้ |
 | Match | จับคู่ invoice จาก ERP กับ reservation: `CONSUME` ตามยอด invoice 1 reservation มีได้หลาย invoice |
 | Close / Settle | ระบบต้นทางปิดคำขอที่มี invoice แล้ว: `RELEASE` ส่วนที่เหลือ เช่น จอง 200,000 ใช้จริง 195,000 คืน 5,000 |
 | Release | คืนเงินที่จองกลับเข้างบ เพราะยกเลิกหรือใช้ไม่หมด |
@@ -73,7 +78,10 @@ LedgerEntry         append-only: ALLOCATE | ADJUST | TRANSFER_IN | TRANSFER_OUT
                                  | RESERVE | RELEASE | CONSUME, note?
 Reservation         budgetId, year, amount, held, over, status, sourceSystem (provider), sourceRef (provider ID),
                     type, note?, requester
-ErpInvoice          company, source, externalId, number, vendor, date, amount, reference?, reservationId?, matchedBy, matchedAt
+ErpInvoice          company, source, externalId, number, vendor, date, amount, reference?, matches[]{reservation, amount}, matchedBy, matchedAt
+PurchaseRequest     year, department, requester, title, vendor, status, lines[]{item, qty, price, budget, reservation, dropped}
+PurchaseOrder       vendor, company, source, status, lines[]{requestLine, qty, price}
+GoodsReceipt        order, receivedBy, lines[]{orderLine, qty}
 Transfer            from, to, year, amount, reason, status, decision
 Split               pool, year, note, lines[] (งบใหม่ + ยอด)
 Plan                company, department, year, lines[], versions[], status
@@ -132,6 +140,7 @@ Available = Amount − Reserved − Consumed
 | Manager | แผนกที่ดูแล | สร้าง Project Request, Plan และ Adjust, ดู list และ history |
 | Budget Owner | งบที่ตัวเองใช้ได้ | ดู list และ history, ใช้งบผ่านระบบต้นทาง |
 | Approver | ทุก company | approve Project Request, การใช้เกินงบ และ transfer |
+| Procurement | ทุก company | To order, ออก ส่ง ยกเลิก และปิด PO, รับของแทนผู้ขอ ใน Budget อ่านได้เฉพาะ Budget list, Summary และ History **[ยืนยัน role]** |
 | Viewer / Auditor | ทุก company | อ่านอย่างเดียว |
 
 - **เฉพาะ Accounting ที่สร้าง budget ได้ [ยืนยัน]** Manager ทำได้แค่ส่งคำขอ
@@ -144,6 +153,23 @@ Available = Amount − Reserved − Consumed
 - Approval ผูกกับ role ไม่ผูกกับคน **[ยืนยัน]** คนขอกับคน approve ต้องแยกกัน
 
 ## 6. Flows
+
+### Process: PR → PO → GR
+
+```text
+Submit PR (จอง) ─► Manager approve ─► To order ─► Issue PO ─► Send ─► GR ─► Match ใน Settle ─► Close PO (คืนส่วนที่เหลือ)
+```
+
+- จองงบ**ต่อรายการใน PR [ยืนยัน]** ตอน submit ถ้ารายการใดจองไม่ได้ ไม่จองทั้งใบ **[สมมติ]** Provider ID คือ ID ของรายการ เช่น `PR-0403-1`
+- Budget Owner สร้าง PR, Manager ของแผนกผู้ขอ approve, Procurement ทำ PO, ผู้ขอรับของ **[ยืนยัน]** Procurement รับแทนได้ **[สมมติ]**
+- Reject PR คืนงบทั้งใบ **[ยืนยัน]** แก้ต่อไม่ได้ ต้องเปิดใบใหม่ **[สมมติ]**
+- To order รวมหลาย PR หรือแยกเป็นหลาย PO ได้ **[ยืนยัน]** ใน PO เดียว vendor, company และ G/L source ต้องตรงกัน **[สมมติ]**
+- PO ไม่เปลี่ยนยอดจอง ส่วนต่างคืนตอนปิด **[ยืนยัน]** ราคาสูงกว่า PR ออก PO ไม่ได้ ให้ยกเลิกรายการแล้วเปิด PR ใหม่ **[ยืนยัน]**
+- ปิด PO ตอนรับของหรือ invoice ยังไม่ครบได้ แต่เตือนและต้องใส่เหตุผล **[ยืนยัน]**
+- รายการคืนงบเมื่อไม่เหลือให้สั่ง และ PO ทุกใบที่มีรายการนั้นปิดหรือยกเลิกแล้ว
+- PR ไม่มีช่อง project **[ยืนยัน]** Map ในหน้า PR และ PO หา project จาก budget ถ้าหลาย project ใช้งบเดียวกันจะแสดงทุก project พร้อมป้าย Shared budget **[ยืนยัน]**
+- Process เรียกได้แค่ `reserve_budget`, `release_reservation`, `set_reservation_ref` และ `reservation_state` ห้ามแตะ table ของ Budget ตรงๆ การจองที่มาจาก PR แก้หรือ release ที่อื่นไม่ได้ **[สมมติ]**
+- รายละเอียดอยู่ใน `docs/superpowers/specs/2026-12-30-procure-app-design.md`
 
 ### Reserve และใช้เกินงบ
 
@@ -165,9 +191,9 @@ Available = Amount − Reserved − Consumed
 
 **Invoice และการปิดคำขอ**
 
-- ยอดจริงมาจาก ERP เป็น invoice เข้าหน้า Settle แล้ว Accounting จับคู่กับ `RSV-…` **[ยืนยัน]** 1 reservation มีได้หลาย invoice **[ยืนยัน]**
+- ยอดจริงมาจาก ERP เป็น invoice เข้าหน้า Settle แล้ว Accounting จับคู่กับ `RSV-…` **[ยืนยัน]** 1 reservation มีได้หลาย invoice และ 1 invoice แบ่งไปหลาย reservation ได้ ยอดรวมต้องเท่า invoice **[ยืนยัน]**
 - Accounting ไม่ต้องบอกว่าเป็นใบสุดท้าย ระบบต้นทางเป็นคนปิด เพราะรู้ว่า PO จบหรือยัง **[ยืนยัน]** ส่วนที่เหลืออยู่ใน Reserved จนกว่าจะปิด จึงไม่มียอด On hold แยก
-- ของจริงต้องส่ง callback ให้ระบบต้นทางทุกครั้งที่ match หรือ undo พร้อม Used รวมและ Reserved ที่เหลือ **[สมมติ]** POC ยังไม่ส่ง ให้กด Close ใน Try a budget แทน
+- ของจริงต้องส่ง callback ให้ระบบต้นทางทุกครั้งที่ match หรือ undo พร้อม Used รวมและ Reserved ที่เหลือ **[สมมติ]** POC ยังไม่ส่ง ให้กด Close ใน Try a budget แทน ยกเว้นการจองที่มาจาก PR ซึ่งคืนตอนปิด PO
 - ทุกยอดรวม VAT และยังไม่หัก WHT **[ยืนยัน]** ใช้กับ POC ไปก่อน
 - Invoice กับ budget ต้องอยู่ company และ G/L source เดียวกัน ยอดเกินที่จองอยู่จับคู่ไม่ได้ **[สมมติ]**
 - Undo match ได้โดยใส่เหตุผล Ledger เพิ่ม `CONSUME` ติดลบ ถ้าคำขอปิดแล้วจะเปิดใหม่และจองส่วนที่คืนไปกลับมา ถ้าเงินถูกใช้แล้วทำไม่ได้ **[สมมติ]**
@@ -265,9 +291,12 @@ Manager ส่ง PRJ-001 ──► Approver approve (ยอดเงินย�
 
 | หน้า | จุดสำคัญ |
 |---|---|
+| Purchase request (PR) | List, สร้าง, approve หรือ reject, ยกเลิกรายการ และ Map |
+| Purchase order (PO) | Tab To order และ Orders, หน้า detail มี Send, Close, Cancel, ปุ่มจำลอง invoice จาก ERP (Accounting) และ Map |
+| Goods receipt (GR) | PO ที่รอรับ และประวัติการรับ ทั้ง 3 หน้าแบ่งเป็น In progress กับ Finished และ tab Orders แสดงป้าย Needs your action ตาม role |
 | Budget list | จัดกลุ่ม **Year → Company → G/L source → G/L account** เรียง G/L ตามเลขบัญชี ส่วน Pool อยู่กลุ่ม **Pools** ใต้ company |
 | Budget Summary | ดูยอดย้อนหลังของปีงบที่เลือก: timeline ทีละวัน, list และ log ทุกประเภท อ่านอย่างเดียว ทุก role |
-| Budget detail | Overview by year, Ledger, Reservations, Owners & attributes (Pool มี Budgets from this pool แทน Reservations) |
+| Budget detail | Overview by year, Map (ที่มาของเงิน, เงินที่ย้ายออก และทุกคำขอของงบในปีนั้น แสดงเฉพาะที่มีผลแล้ว), Ledger, Reservations, Owners & attributes (Pool มี Budgets from this pool แทน Reservations) |
 | Split | แตก Pool เป็นหลายงบ เปิดจากหน้า detail ของ Pool |
 | Create / Edit budget | เลือก type, Company แล้วจึงเลือก source และ G/L account ของ company นั้น (Pool ไม่มี G/L) |
 | Project Request | List, edit, review, view และ Versions หลัง approve มี Created requests ที่บอกสถานะของใบที่สร้าง ใบเหล่านั้นแสดงป้าย project |
@@ -322,6 +351,9 @@ Browser ──► Server Action ──► Postgres function ──► tables
 | `src/snapshot.js` | รวมข้อมูลใหม่จาก server กับ draft ที่กำลังพิมพ์ |
 | `src/split.js`, `src/SplitPool.jsx` | การเช็กและยอดของ Pool กับหน้า Split |
 | `src/Settle.jsx` | หน้า Settle และฟอร์มจำลอง invoice จาก ERP |
+| `src/match.js` | การแบ่ง invoice ไปหลาย reservation |
+| `src/process.js`, `src/processView.js`, `src/Process.jsx` | PR, PO, GR และ Map: การคำนวณ, view model และหน้าจอ |
+| `src/chart.js`, `src/Chart.jsx` | canvas ของ Map: จัดตำแหน่งการ์ด, ลาก, ซูม และพับกิ่ง |
 | `src/project.js`, `src/ProjectRequest.jsx` | การเช็กและยอดของ Project Request กับหน้าจอ |
 | `src/replay.js` | ช่วงวันและการตัด ledger ตามวันของ Budget Summary |
 | `src/export.js` | สร้าง file Excel ของ Budget Summary |
@@ -335,7 +367,7 @@ Browser ──► Server Action ──► Postgres function ──► tables
 - `bal(budgetId, year, entries?)` คำนวณยอดที่แสดงจาก ledger ส่วน database ใช้ `budget_balance()` ซึ่งเป็นตัวตัดสิน
 - `act(fn, args, after, failed)` เรียก database function และ `touch()` / `flush()` บันทึก draft ของ Plan, Adjust และ Project Request อัตโนมัติ
 - `renderVals()` ยาวมาก สร้าง view model ให้ `View` แบ่งด้วย comment เช่น `/* transfer */`
-- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `su` Budget Summary, `us` Try a budget, `st` Settle, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal, `sp` Split, `pq` Project Request
+- Object หลักใน `v`: `pl` Plan, `ad` Adjust, `vc` Versions, `hi` History, `su` Budget Summary, `us` Try a budget, `st` Settle, `pr` Prepare, `at` Attributes, `dr` Approval drawer, `tf` Transfer, `fx` Fiscal, `sp` Split, `pq` Project Request, `pc` PR, PO และ GR
 - เวลาของรายการใหม่มาจาก database แต่ยังมีเลขปี 2026/2027 hard-code อยู่หลายจุด
 
 ข้อจำกัดที่**ห้ามยกไป production**:
@@ -385,6 +417,9 @@ Browser ──► Server Action ──► Postgres function ──► tables
 12. Manager ถอนคำขอที่ส่งแล้วได้ไหม? POC ยังไม่มี
 13. History ต้องมี tab สำหรับการเปลี่ยนยอดและแก้ข้อมูล budget ไหม?
 14. Release ในปีที่ `CLOSED` ได้ไหม? POC ยังทำได้ แต่ตารางปีงบไม่ได้พูดถึง
+15. Invoice ที่มาหลังปิด PO แล้วทำอย่างไร? ตอนนี้จับคู่ไม่ได้
+16. ผู้ขอถอน PR เองได้ไหม และต้อง approve PR ตามระดับยอดเงินไหม?
+17. Vendor มาจากระบบไหน? ตอนนี้เป็นรายการใน `src/process.js`
 
 ## 11. ถ้าจะเริ่มทำของจริง
 
@@ -402,7 +437,7 @@ Phase 2 ตาม doc เดิม: ค้น reservation ข้าม budget, r
 
 - `bun run test` และ `bun run build` ผ่าน และไม่มี error ใน console
 - ถ้าแก้ database function ให้แก้ `docs/db-contract.md` และ test ด้วย
-- ลองสลับอย่างน้อย Accounting, Marketing Manager, IT Manager และ Approver
+- ลองสลับอย่างน้อย Accounting, Marketing Manager, IT Manager, Approver และ Procurement
 - Marketing Manager เห็น MKT ของ Company A และ B ส่วน IT Manager เห็นเฉพาะ IT ของ Company A
 - ยอดใน list, detail และ ledger ตรงกัน
 - ถ้า rule เปลี่ยน ให้แก้ไฟล์นี้ด้วย

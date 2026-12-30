@@ -1,9 +1,34 @@
 import React from 'react';
 import BudgetTable from './BudgetTable.jsx';
+import { BudgetMap, GoodsReceipts, PurchaseOrders, PurchaseRequests } from './Process.jsx';
 import ProjectRequest, { ProjectBadge } from './ProjectRequest.jsx';
 import Settle, { InvoiceForm } from './Settle.jsx';
 import SplitPool from './SplitPool.jsx';
 import Summary from './Summary.jsx';
+
+const navItem = {
+  display: 'flex',
+  justifyContent: 'space-between',
+  alignItems: 'center',
+  minHeight: '44px',
+  padding: '0 12px',
+  border: '0',
+  borderRadius: '6px',
+  textAlign: 'left',
+  fontWeight: '500',
+};
+const Count = ({ n }) =>
+  n ? (
+    <span style={{ background: '#F2A93B', color: '#14222E', borderRadius: '4px', padding: '0 7px', fontSize: '12.5px', fontWeight: '600' }}>
+      {n}
+    </span>
+  ) : null;
+const NavItem = ({ n, inside }) => (
+  <button onClick={n.go} aria-current={n.cur} style={{ ...navItem, paddingLeft: inside ? '30px' : '12px', color: n.fg, background: n.bg }}>
+    <span>{n.label}</span>
+    <Count n={n.count} />
+  </button>
+);
 
 // Presentational layer. Every value and handler comes from BudgetApp.renderVals().
 export default function View({ v }) {
@@ -34,45 +59,41 @@ export default function View({ v }) {
           gap: '20px',
         }}
       >
-        <div style={{ padding: '0 12px', fontSize: '17px', fontWeight: '600', color: '#FFFFFF' }}>Budget Service</div>
+        <div style={{ padding: '0 12px', fontSize: '17px', fontWeight: '600', color: '#FFFFFF' }}>procureApp</div>
         <nav aria-label="Main menu" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-          {v.nav.map((n, i) => (
-            <React.Fragment key={i}>
-              <button
-                onClick={n.go}
-                aria-current={n.cur}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  height: '44px',
-                  padding: '0 12px',
-                  border: '0',
-                  borderRadius: '6px',
-                  textAlign: 'left',
-                  color: n.fg,
-                  background: n.bg,
-                  fontWeight: '500',
-                }}
-              >
-                <span>{n.label}</span>
-                {n.count ? (
-                  <span
-                    style={{
-                      background: '#F2A93B',
-                      color: '#14222E',
-                      borderRadius: '4px',
-                      padding: '0 7px',
-                      fontSize: '12.5px',
-                      fontWeight: '600',
-                    }}
-                  >
-                    {n.count}
+          {v.menus.map((m) =>
+            m.label ? (
+              <React.Fragment key={m.label}>
+                <button
+                  onClick={m.toggle}
+                  aria-expanded={m.open}
+                  style={{
+                    ...navItem,
+                    marginTop: '8px',
+                    color: m.cur ? '#FFFFFF' : '#C9D4DB',
+                    background: m.cur ? '#2C4252' : 'transparent',
+                  }}
+                >
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: '600' }}>
+                    <svg
+                      aria-hidden="true"
+                      width="10"
+                      height="10"
+                      viewBox="0 0 10 10"
+                      style={{ transform: m.open ? 'rotate(90deg)' : 'none' }}
+                    >
+                      <path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                    </svg>
+                    {m.label}
                   </span>
-                ) : null}
-              </button>
-            </React.Fragment>
-          ))}
+                  <Count n={m.count} />
+                </button>
+                {m.open ? m.items.map((n) => <NavItem key={n.label} n={n} inside />) : null}
+              </React.Fragment>
+            ) : (
+              m.items.map((n) => <NavItem key={n.label} n={n} />)
+            ),
+          )}
         </nav>
       </div>
       <main style={{ flex: '999 1 560px', minWidth: '0', padding: '0 32px 40px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -98,6 +119,7 @@ export default function View({ v }) {
             <option value="accounting">Accounting</option>
             <option value="owner">Budget Owner</option>
             <option value="approver">Approver</option>
+            <option value="procurement">Procurement</option>
             <option value="viewer">Viewer / Auditor</option>
           </select>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -158,6 +180,9 @@ export default function View({ v }) {
             </button>
           </div>
         ) : null}
+        {v.is.pr ? <PurchaseRequests s={v.pc} /> : null}
+        {v.is.po ? <PurchaseOrders s={v.pc} /> : null}
+        {v.is.gr ? <GoodsReceipts s={v.pc} /> : null}
         {v.is.list ? (
           <>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
@@ -538,6 +563,7 @@ export default function View({ v }) {
                 </table>
               </div>
             ) : null}
+            {v.tab.map ? <BudgetMap m={v.tab.map} /> : null}
             {v.tab.ledger ? (
               <>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
@@ -1481,9 +1507,13 @@ export default function View({ v }) {
                               <span className={`c ${r.cls}`}>{r.st}</span>
                             </td>
                             <td>
-                              <button className="l" onClick={r.rel} aria-label={`${r.end} ${r.id}`}>
-                                {r.end}
-                              </button>
+                              {r.rel ? (
+                                <button className="l" onClick={r.rel} aria-label={`${r.end} ${r.id}`}>
+                                  {r.end}
+                                </button>
+                              ) : (
+                                'Close it in Process'
+                              )}
                             </td>
                           </tr>
                         </React.Fragment>
@@ -2061,6 +2091,7 @@ export default function View({ v }) {
                                 {r.end}
                               </button>
                             ) : null}
+                            {r.mgd ? 'In Process' : null}
                           </div>
                         </td>
                       </tr>

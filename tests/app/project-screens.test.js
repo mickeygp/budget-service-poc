@@ -20,8 +20,8 @@ const view = async (state) => {
 const nav = (v) => v.nav.map((n) => n.label);
 
 test('managers, Accounting and the Approver have the menu', async () => {
-  for (const role of ['manager-mkt', 'accounting', 'approver']) expect(nav(await view({ role }))).toContain('Project Request');
-  for (const role of ['owner', 'viewer']) expect(nav(await view({ role }))).not.toContain('Project Request');
+  for (const role of ['manager-mkt', 'accounting', 'approver']) expect(nav(await view({ role }))).toContain('Project');
+  for (const role of ['owner', 'viewer']) expect(nav(await view({ role }))).not.toContain('Project');
 });
 
 test('everyone sees the right projects', async () => {

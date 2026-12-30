@@ -36,8 +36,7 @@ const match = (p_invoice) =>
   t.rpc('match_invoice', {
     ...acc,
     p_invoice,
-    p_reservation: 'RSV-2129',
-    p_expected: null,
+    p_parts: [{ r: 'RSV-2129', amt: 100000, held: null }],
   });
 
 test('Accounting works in Settle, the Viewer reads it, others do not see it', async () => {
@@ -70,18 +69,17 @@ test('an invoice is offered only open reservations of its company and source, th
 });
 
 test('the match says what stays reserved and sends what was on the screen', async () => {
-  const { pick } = await settle({ stId: 'ACT-002', stR: 'RSV-2129' });
+  const { pick } = await settle({ stId: 'ACT-002', stP: { 'RSV-2129': 100000 } });
   expect(pick.msg).toBe('100,000 will be used. 100,000 stays reserved until ProcureApp closes the request.');
   expect(await sent(pick.go)).toEqual([
     'match_invoice',
     {
       p_actor: 'accounting',
       p_invoice: 'ACT-002',
-      p_reservation: 'RSV-2129',
-      p_expected: 200000,
+      p_parts: [{ r: 'RSV-2129', amt: 100000, held: 200000 }],
     },
   ]);
-  const high = (await settle({ stId: 'ACT-005', stR: 'RSV-2144' })).pick;
+  const high = (await settle({ stId: 'ACT-005', stP: { 'RSV-2144': 42000 } })).pick;
   expect([high.bad, high.off]).toEqual([true, true]);
 });
 
@@ -176,4 +174,39 @@ test('Accounting sends a test invoice, an owner cannot', async () => {
 test('Fiscal year warns about invoices that wait', async () => {
   expect((await view({ screen: 'fiscal', y: 2026 })).fx.invs.text).toStartWith('4 invoices are not matched yet');
   expect((await view({ screen: 'fiscal', y: 2025 })).fx.invs).toBe(null);
+});
+
+test('an invoice for an order suggests a part for each reservation, and the parts must add up', async () => {
+  const p = { p_actor: 'procurement' };
+  await t.rpc('issue_purchase_order', {
+    ...p,
+    p_lines: [
+      { l: 'PR-0366-1', qty: 5, price: 30000 },
+      { l: 'PR-0402-1', qty: 10, price: 6500 },
+    ],
+  });
+  await t.rpc('receive_invoice', {
+    ...acc,
+    p_provider: 'D365BC',
+    p_company: 'Company A',
+    p_external_id: 'x',
+    p_number: 'X',
+    p_vendor: 'Vendor A',
+    p_date: '2026-12-30',
+    p_amount: 215000,
+    p_reference: 'po-0001',
+  });
+  const stId = (await t.snap()).invs.at(-1).id,
+    { pick } = await settle({ stId });
+  expect(pick.list.filter((r) => r.on).map((r) => [r.id, r.amt])).toEqual([
+    ['RSV-2136', '150,000'],
+    ['RSV-2151', '65,000'],
+  ]);
+  expect(pick.off).toBe(false);
+  expect((await sent(pick.go))[1].p_parts).toEqual([
+    { r: 'RSV-2136', amt: 150000, held: 150000 },
+    { r: 'RSV-2151', amt: 65000, held: 70000 },
+  ]);
+  const less = (await settle({ stId, stP: { 'RSV-2136': 150000 } })).pick;
+  expect([less.off, less.msg]).toEqual([true, '65,000 of the invoice is not placed yet']);
 });

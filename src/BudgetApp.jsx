@@ -5,6 +5,8 @@ import { callDatabase } from './server/actions.js';
 import { downloadSummary } from './export.js';
 import { addDays, dayOf, daysBetween, eventDays, replayRange, today, upTo, windowOf } from './replay.js';
 import { ACTIONS, followUps, margin, projectErrors, projectTotals, targetOf } from './project.js';
+import { cents, partsError, sameRef, suggestParts } from './match.js';
+import { processScreens } from './processView.js';
 import { mergeSnapshot } from './snapshot.js';
 import { ERPS, REQUESTERS, TYPES } from './sources.js';
 import { isPool, poolOf, poolTotals, splitCheck, splitNet } from './split.js';
@@ -54,7 +56,7 @@ const glName = (k) => {
 const docOf = (r) => [r.type, r.sys, r.ref].filter(Boolean).join(' · ');
 // Rows from before the providers existed have a document type there, which the server refuses.
 const sender = (r) => (REQUESTERS.includes(r.sys) ? r.sys : undefined);
-const ME = { accounting: 'Natcha Srisuk', owner: PEOPLE[0], approver: 'Wipa Chanpen', viewer: 'Auditor' };
+const ME = { accounting: 'Natcha Srisuk', owner: PEOPLE[0], approver: 'Wipa Chanpen', viewer: 'Auditor', procurement: 'Preecha Lertwong' };
 const MGRS = {
   'manager-mkt': { name: 'Siriporn Chaiwat', dept: 'MKT', cos: [CA, CB], title: 'Marketing Manager' },
   'manager-it': { name: 'Anan Phromsiri', dept: 'IT', cos: [CA], title: 'IT Manager' },
@@ -234,6 +236,9 @@ export default class BudgetApp extends React.Component {
       summary: 1,
       detail: 1,
       history: 1,
+      pr: 1,
+      po: 1,
+      gr: 1,
       plan: role === 'manager' || role === 'accounting',
       adjust: role === 'manager' || role === 'accounting',
       project: role === 'manager' || role === 'accounting' || role === 'approver',
@@ -278,6 +283,10 @@ export default class BudgetApp extends React.Component {
         pqNote: '',
         pqTry: false,
         stId: '',
+        pcId: '',
+        pcWhy: '',
+        pcDrop: '',
+        pcRq: {},
         ...(o || {}),
       });
     };
@@ -332,10 +341,39 @@ export default class BudgetApp extends React.Component {
     ].sort((a, b) => (a.o.at < b.o.at ? -1 : 1));
     const needs = S.resv.filter((r) => r.st === 'PENDING_APPROVAL' && r.wait);
 
+    /* process: PR, PO and GR */
+    const pc = processScreens({
+      S,
+      set,
+      go,
+      act,
+      role,
+      me,
+      mine,
+      fmt,
+      inp,
+      num,
+      y: S.years[y] === 'OPEN' ? y : allY.find((k) => S.years[k] === 'OPEN'),
+      bal: (b, yy) => this.bal(b, yy),
+      canUse,
+      byId,
+      isPool,
+      live,
+      resvCls: STC,
+      signed,
+      chg,
+      openProject: (p) => (allow.project && (role !== 'manager' || mine(p)) ? () => go('project', { pqId: p.id }) : null),
+      openBudget: (id, yy) => (!scoped || owns(byId(id)) ? () => go('detail', { bid: id, y: yy, tab: 'map' }) : null),
+    });
+
+    // [screen, label, count, group]
     const navDef = [
+      ['project', 'Project', role === 'manager' ? S.projects.filter((x) => x.st === 'RETURNED' && mine(x)).length : 0],
+      ['pr', 'Purchase request (PR)', pc.counts.pr, 'Process'],
+      ['po', 'Purchase order (PO)', pc.counts.po, 'Process'],
+      ['gr', 'Goods receipt (GR)', pc.counts.gr, 'Process'],
       ['list', 'Budget list'],
       ['summary', 'Budget Summary'],
-      ['project', 'Project Request', role === 'manager' ? S.projects.filter((x) => x.st === 'RETURNED' && mine(x)).length : 0],
       ['plan', 'Plan budget', S.plans.filter((x) => (role === 'manager' ? x.st === 'RETURNED' && mine(x) : x.st === 'SUBMITTED')).length],
       [
         'adjust',
@@ -343,7 +381,7 @@ export default class BudgetApp extends React.Component {
         S.adjs.filter((x) => (role === 'manager' ? x.st === 'RETURNED' && mine(x) : x.st === 'SUBMITTED')).length,
       ],
       ['use', 'Try a budget'],
-      ['settle', 'Settle', role === 'accounting' ? S.invs.filter((x) => !x.r).length : 0],
+      ['settle', 'Settle', role === 'accounting' ? S.invs.filter((x) => !x.m).length : 0],
       ['history', 'History'],
       ['transfer', 'Transfer', needs.length],
       ['approval', 'Approval inbox', reqs.length],
@@ -352,11 +390,12 @@ export default class BudgetApp extends React.Component {
     ];
     const nav = navDef
       .filter((n) => allow[n[0]])
-      .map(([k, label, count]) => {
+      .map(([k, label, count, group = k === 'project' ? '' : 'Budget']) => {
         const on =
           scr === k || (k === 'list' && (scr === 'detail' || scr === 'form' || scr === 'split')) || (k === 'fiscal' && scr === 'prep');
         return {
           label,
+          group,
           count: count ? String(count) : '',
           cur: on ? 'page' : undefined,
           bg: on ? '#2C4252' : 'transparent',
@@ -364,6 +403,21 @@ export default class BudgetApp extends React.Component {
           go: () => go(k, k === 'plan' ? { plId: '' } : k === 'adjust' ? { adId: '' } : k === 'project' ? { pqId: '' } : {}),
         };
       });
+
+    // The menu in groups. A closed group shows the counts of its pages together, and that the page is in it.
+    const menus = [...new Set(nav.map((n) => n.group))].map((label) => {
+      const items = nav.filter((n) => n.group === label),
+        shut = !!S.navShut?.[label],
+        waits = items.reduce((a, n) => a + Number(n.count), 0);
+      return {
+        label,
+        items,
+        open: !shut,
+        cur: shut && items.some((n) => n.cur),
+        count: shut && waits ? String(waits) : '',
+        toggle: () => set({ navShut: { ...S.navShut, [label]: !shut } }),
+      };
+    });
 
     /* list: year > company > pools, then G/L source > G/L account > budget */
     const q = (S.q || '').trim().toLowerCase(),
@@ -684,6 +738,7 @@ export default class BudgetApp extends React.Component {
       bs = this.bal(B.id, y),
       tabDef = [
         ['overview', 'Overview by year'],
+        ['map', 'Map'],
         ['ledger', 'Ledger'],
         isPool(B) ? ['splits', 'Budgets from this pool'] : ['reservations', 'Reservations'],
         ['info', 'Owners & attributes'],
@@ -1040,7 +1095,7 @@ export default class BudgetApp extends React.Component {
       );
     const heldSum = fmt(out.reduce((a, r) => a + r.held, 0));
     const loose = S.budgets.filter((b) => isPool(b) && this.bal(b.id, y).av > 0).map((b) => ({ b, av: this.bal(b.id, y).av }));
-    const waiting = S.invs.filter((x) => !x.r && x.on <= y + '-12-31');
+    const waiting = S.invs.filter((x) => !x.m && x.on <= y + '-12-31');
     const fx = {
       invs:
         ys !== 'CLOSED' && waiting.length
@@ -1095,7 +1150,7 @@ export default class BudgetApp extends React.Component {
         st: r.st,
         cls: STC[r.st],
         end: r.act != null ? 'Close' : 'Release',
-        rel: () => release(r),
+        rel: r.mgd ? null : () => release(r),
       })),
     };
 
@@ -1129,7 +1184,7 @@ export default class BudgetApp extends React.Component {
           : 'Fits the budget. The full amount will be held.');
     /* change the amount of a reservation: the new total, as a provider would send it */
     const open = (r) => r.st === 'HELD' || r.st === 'PENDING_APPROVAL',
-      eR = S.resv.find((r) => r.id === S.eId && open(r)),
+      eR = S.resv.find((r) => r.id === S.eId && open(r) && !r.mgd),
       eAmt = S.eAmt ?? (eR ? eR.amt : 0),
       eNote = (S.eNote || '').trim(),
       eDiff = eR ? eAmt - eR.amt : 0,
@@ -1258,10 +1313,11 @@ export default class BudgetApp extends React.Component {
           act: r.act != null ? fmt(r.act) : '–',
           st: r.st,
           cls: STC[r.st],
-          canR: open(r),
+          canR: open(r) && !r.mgd,
           end: r.act != null ? 'Close' : 'Release',
           bg: eR?.id === r.id ? '#E2ECF6' : '#FFFFFF',
-          canE: open(r) && yst !== 'CLOSED',
+          canE: open(r) && !r.mgd && yst !== 'CLOSED',
+          mgd: open(r) && !!r.mgd,
           edit: () => set({ eId: r.id, eAmt: undefined, eNote: '', toast: '' }),
           rel: () => release(r, sender(r)),
         })),
@@ -1326,32 +1382,45 @@ export default class BudgetApp extends React.Component {
 
     /* settle: match the invoices of the ERP */
     const stM = S.stTab === 'matched',
-      stI = role === 'accounting' && S.invs.find((x) => x.id === S.stId && !!x.r === stM),
+      stI = role === 'accounting' && S.invs.find((x) => x.id === S.stId && !!x.m === stM),
       stQ = (S.stQ || '').trim().toLowerCase(),
-      stSame = (r) => !!stI.ref && [r.id, r.ref].some((k) => k.toLowerCase() === stI.ref.toLowerCase());
-    const stList =
-      stI && !stM
-        ? S.resv
-            .filter((r) => r.st === 'HELD' && S.years[r.y] !== 'CLOSED' && coOf(r.b) === stI.co && gla(byId(r.b).gl).src === stI.sys)
-            .filter((r) => !stQ || [r.id, docOf(r), r.by, nm(r.b), r.note].join(' ').toLowerCase().includes(stQ))
-            .sort((a, b) => stSame(b) - stSame(a) || a.at.localeCompare(b.at))
-        : [];
-    const stR = stList.find((r) => r.id === S.stR),
-      stBad = !!stR && stI.amt > stR.held,
-      stOf = stI && stM && S.resv.find((r) => r.id === stI.r),
-      stBack = stOf && stOf.st === 'SETTLED' ? stOf.amt - stOf.act : 0;
+      stFits =
+        stI && !stM
+          ? S.resv
+              .filter((r) => r.st === 'HELD' && S.years[r.y] !== 'CLOSED' && coOf(r.b) === stI.co && gla(byId(r.b).gl).src === stI.sys)
+              .sort((a, b) => sameRef(stI, b) - sameRef(stI, a) || a.at.localeCompare(b.at))
+          : [],
+      // It names a request of another company or G/L source, so that one is not in the list.
+      stOther =
+        stI && !stM && !stFits.some((r) => sameRef(stI, r)) && S.resv.find((r) => r.st === 'HELD' && byId(r.b).gl && sameRef(stI, r)),
+      stFrom = stOther && coOf(stOther.b) + ', ' + gla(byId(stOther.b).gl).src,
+      stPicked = S.stP || (stI ? suggestParts(stI, stFits) : {}),
+      // Someone else can close a reservation while it is selected here.
+      stParts = Object.fromEntries(Object.entries(stPicked).filter(([id]) => stFits.some((r) => r.id === id))),
+      stIds = Object.keys(stParts),
+      stLeft = stI ? Math.max(cents(stI.amt - stIds.reduce((a, id) => a + stParts[id], 0)), 0) : 0;
+    const stList = stFits.filter(
+      (r) =>
+        r.id in stParts ||
+        !stQ ||
+        [r.id, docOf(r), r.by, nm(r.b), r.note, ...(r.refs || []).map((x) => x.ref)].join(' ').toLowerCase().includes(stQ),
+    );
+    const stR = stIds.length === 1 && stFits.find((r) => r.id === stIds[0]),
+      stErr = stI && !stM ? partsError(stI, stParts, stFits) : '',
+      stOf = stI && stM ? stI.m.map((m) => S.resv.find((r) => r.id === m.r)) : [],
+      stShut = stOf.filter((r) => r.st === 'SETTLED');
     const settleView = {
       matched: stM,
       canAct: role === 'accounting',
       tabs: [
-        ['waiting', 'Waiting (' + S.invs.filter((x) => !x.r).length + ')'],
+        ['waiting', 'Waiting (' + S.invs.filter((x) => !x.m).length + ')'],
         ['matched', 'Matched'],
       ].map(([k, label]) => ({ label, on: stM === (k === 'matched'), go: () => set({ stTab: k, stId: '', toast: '' }) })),
       rows: S.invs
-        .filter((x) => !!x.r === stM)
+        .filter((x) => !!x.m === stM)
         .sort((a, b) => (stM ? b.at.localeCompare(a.at) : a.on.localeCompare(b.on)))
         .map((x) => {
-          const r = stM && S.resv.find((k) => k.id === x.r);
+          const of = stM ? x.m.map((m) => ({ m, r: S.resv.find((k) => k.id === m.r) })) : [];
           return {
             id: x.id,
             no: x.no,
@@ -1362,16 +1431,17 @@ export default class BudgetApp extends React.Component {
             ref: x.ref || '–',
             amt: fmt(x.amt),
             sel: x.id === stI?.id,
-            act: r && S.years[r.y] === 'CLOSED' ? null : () => set({ stId: x.id, stQ: '', stR: '', stWhy: '', toast: '' }),
-            ...(r && {
-              rsv: r.id,
+            act: of.some(({ r }) => S.years[r.y] === 'CLOSED') ? null : () => set({ stId: x.id, stQ: '', stP: null, stWhy: '', toast: '' }),
+            by: x.by,
+            at: x.at,
+            parts: of.map(({ m, r }) => ({
+              id: r.id,
               st: r.st,
               cls: STC[r.st],
+              amt: of.length > 1 ? fmt(m.amt) : '',
               budget: nm(r.b) + ', ' + r.y,
-              by: x.by,
-              at: x.at,
               open: () => go('detail', { bid: r.b, y: r.y, tab: 'reservations' }),
-            }),
+            })),
           };
         }),
       pick: stI &&
@@ -1382,6 +1452,10 @@ export default class BudgetApp extends React.Component {
           sys: stI.sys,
           q: S.stQ || '',
           setQ: ev('stQ'),
+          warn:
+            stFrom && stFrom !== stI.co + ', ' + stI.sys
+              ? stI.ref + ' is ' + stFrom + ', but this invoice is ' + stI.co + ', ' + stI.sys + '. It cannot be matched to it.'
+              : '',
           list: stList.map((r) => ({
             id: r.id,
             doc: r.sys + ' · ' + r.ref,
@@ -1390,40 +1464,68 @@ export default class BudgetApp extends React.Component {
             y: String(r.y),
             used: fmt(r.act || 0),
             held: fmt(r.held),
-            hint: stSame(r),
-            on: r.id === stR?.id,
-            pick: () => set({ stR: r.id, toast: '' }),
+            refs: (r.refs || []).map((x) => x.ref).join(', '),
+            hint: sameRef(stI, r),
+            on: r.id in stParts,
+            pick: () => {
+              const { [r.id]: was, ...rest } = stParts;
+              set({ stP: was === undefined ? { ...stParts, [r.id]: Math.min(stLeft, r.held) } : rest, toast: '' });
+            },
+            amt: inp(stParts[r.id]),
+            setAmt: (e) => set({ stP: { ...stParts, [r.id]: num(e.target.value) } }),
           })),
-          bad: stBad,
-          msg: !stR
-            ? 'Select the reservation this invoice uses.'
-            : stBad
-              ? 'The invoice is higher than the ' + fmt(stR.held) + ' still reserved. The rule for this case is not decided yet.'
-              : fmt(stI.amt) + ' will be used. ' + fmt(stR.held - stI.amt) + ' stays reserved until ' + stR.sys + ' closes the request.',
-          off: !stR || stBad,
+          bad: stIds.length > 0 && !!stErr,
+          msg:
+            stErr ||
+            (stR
+              ? fmt(stI.amt) +
+                ' will be used. ' +
+                fmt(cents(stR.held - stI.amt)) +
+                ' stays reserved until ' +
+                stR.sys +
+                ' closes the request.'
+              : fmt(stI.amt) +
+                ' will be used on ' +
+                stIds.length +
+                ' reservations. The rest of each stays reserved until its request is closed.'),
+          off: !!stErr,
           go: () =>
-            act('match_invoice', { p_invoice: stI.id, p_reservation: stR.id, p_expected: stR.held }, ({ reservation, used, held }) =>
-              set({
-                stId: '',
-                toast: stI.no + ' matched to ' + reservation + ': ' + fmt(used) + ' used, ' + fmt(held) + ' still reserved',
-              }),
+            act(
+              'match_invoice',
+              {
+                p_invoice: stI.id,
+                p_parts: stIds.map((id) => ({ r: id, amt: stParts[id], held: stFits.find((r) => r.id === id).held })),
+              },
+              ({ parts }) =>
+                set({
+                  stId: '',
+                  toast:
+                    stI.no +
+                    ' matched to ' +
+                    parts.map((k) => k.r + ': ' + fmt(k.used) + ' used, ' + fmt(k.held) + ' still reserved').join('. '),
+                }),
             ),
           cancel: () => set({ stId: '' }),
         },
-      undo: stOf && {
+      undo: stOf.length > 0 && {
         no: stI.no,
         msg:
           fmt(stI.amt) +
           ' goes back to reserved on ' +
-          stOf.id +
+          stOf.map((r) => r.id).join(' and ') +
           '.' +
-          (stOf.st === 'SETTLED' ? ' The request opens again and reserves the ' + fmt(stBack) + ' it returned.' : ''),
+          stShut
+            .map((r) => {
+              const back = cents(r.amt - r.act);
+              return ' ' + r.id + ' opens again' + (back ? ' and reserves the ' + fmt(back) + ' it returned.' : '.');
+            })
+            .join(''),
         why: S.stWhy || '',
         setWhy: ev('stWhy'),
         off: !(S.stWhy || '').trim(),
         go: () =>
-          act('unmatch_invoice', { p_invoice: stI.id, p_reason: S.stWhy.trim() }, ({ reservation }) =>
-            set({ stId: '', toast: stI.no + ' waits again, ' + reservation + ' is open' }),
+          act('unmatch_invoice', { p_invoice: stI.id, p_reason: S.stWhy.trim() }, ({ reservations }) =>
+            set({ stId: '', toast: stI.no + ' waits again. Open: ' + reservations.join(', ') }),
           ),
         cancel: () => set({ stId: '' }),
       },
@@ -2868,9 +2970,12 @@ export default class BudgetApp extends React.Component {
         owner: 'Budget Owner',
         approver: 'Approver, all companies',
         viewer: 'Viewer / Auditor',
+        procurement: 'Procurement, all companies',
       }[role],
+      pc: pc.screen(scr),
       pl,
       nav,
+      menus,
       y: String(y),
       yearStatus: ys,
       yearCls: STC[ys],
@@ -2893,6 +2998,9 @@ export default class BudgetApp extends React.Component {
         plan: scr === 'plan',
         adjust: scr === 'adjust',
         project: scr === 'project',
+        pr: scr === 'pr',
+        po: scr === 'po',
+        gr: scr === 'gr',
       },
       ad,
       pq,
@@ -2911,7 +3019,15 @@ export default class BudgetApp extends React.Component {
       hasEnded: S.budgets.some((b) => b.last && allY.some((n) => n > b.last && S.years[n] === 'OPEN')),
       setRole: (e) => {
         const r = e.target.value;
-        go(r === 'approver' ? 'approval' : r.startsWith('manager') ? 'plan' : 'list', { role: r, tf: null, plId: '', adId: '' });
+        // The next step of a purchase is often someone else's, so its page stays open.
+        const stay = ['pr', 'po', 'gr'].includes(scr) && r !== 'approver';
+        go(stay ? scr : r === 'approver' ? 'approval' : r.startsWith('manager') ? 'plan' : r === 'procurement' ? 'po' : 'list', {
+          role: r,
+          tf: null,
+          plId: '',
+          adId: '',
+          pcId: stay ? S.pcId : '',
+        });
       },
       setY: (e) => set({ y: e.target.value, aAmt: null, confirm: false, ack: false }),
       busy: S.busy,
@@ -2927,6 +3043,8 @@ export default class BudgetApp extends React.Component {
                   prep: undefined,
                   form: null,
                   tf: null,
+                  pcF: null,
+                  pcSel: {},
                   sp: null,
                   sId: '',
                   plId: '',
@@ -3033,6 +3151,7 @@ export default class BudgetApp extends React.Component {
       })),
       tab: {
         overview: tabK === 'overview',
+        map: scr === 'detail' && tabK === 'map' ? pc.budgetMap(B.id, y) : null,
         ledger: tabK === 'ledger',
         reservations: tabK === 'reservations',
         splits: tabK === 'splits',

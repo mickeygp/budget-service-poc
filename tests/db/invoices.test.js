@@ -28,8 +28,13 @@ afterEach(async () => {
 
 const resv = async (id = PR) => (await t.snap()).resv.find((r) => r.id === id);
 const invoice = async (id) => (await t.snap()).invs.find((i) => i.id === id);
-const match = (p_invoice, p_reservation = PR, p_expected = null) =>
-  t.rpc('match_invoice', { ...acc, p_invoice, p_reservation, p_expected });
+// The whole invoice on one reservation.
+const parts = async (p_invoice, r = PR, held = null) => ({
+  p_invoice,
+  p_parts: [{ r, amt: (await invoice(p_invoice))?.amt ?? 1, held }],
+});
+const match = async (p_invoice, p_reservation = PR, p_expected = null) =>
+  t.rpc('match_invoice', { ...acc, ...(await parts(p_invoice, p_reservation, p_expected)) });
 const undo = (p_invoice, p_reason = 'Wrong request') => t.rpc('unmatch_invoice', { ...acc, p_invoice, p_reason });
 const close = (p_reservation = PR) =>
   t.rpc('release_reservation', {
@@ -61,9 +66,7 @@ test('two invoices use the request, and the rest returns only when the provider 
   const start = await available();
   expect(await match(FIRST)).toEqual({
     id: FIRST,
-    reservation: PR,
-    used: 100000,
-    held: 100000,
+    parts: [{ r: PR, used: 100000, held: 100000 }],
   });
   expect(await resv()).toMatchObject({
     st: 'HELD',
@@ -88,7 +91,7 @@ test('two invoices use the request, and the rest returns only when the provider 
     ['CONSUME', 95000, 'D365BC', 'Invoice INV-2264'],
     ['RELEASE', 5000, 'ProcureApp', undefined],
   ]);
-  expect(await invoice(FIRST)).toMatchObject({ r: PR, by: 'Natcha Srisuk' });
+  expect(await invoice(FIRST)).toMatchObject({ m: [{ r: PR, amt: 100000 }], by: 'Natcha Srisuk' });
 });
 
 test('an invoice arrives once and moves no money', async () => {
@@ -129,29 +132,24 @@ test('an incomplete invoice is refused', async () => {
 });
 
 test('a match that does not fit changes nothing', async () => {
-  const m = (p_invoice, p_reservation = PR, p_expected = null) => ({
-    p_invoice,
-    p_reservation,
-    p_expected,
-  });
-  await refused('match_invoice', m(HIGH, 'RSV-2144'), 'INVALID'); // more than is reserved
-  await refused('match_invoice', m(OTHER), 'INVALID'); // another company
+  await refused('match_invoice', await parts(HIGH, 'RSV-2144'), 'INVALID'); // more than is reserved
+  await refused('match_invoice', await parts(OTHER), 'INVALID'); // another company
   const { id } = await t.rpc('receive_invoice', sent({ p_provider: 'Peak' }));
-  await refused('match_invoice', m(id), 'INVALID'); // same company, another G/L source
-  await refused('match_invoice', m(FIRST, OVER), 'WRONG_STATUS');
-  await refused('match_invoice', m(FIRST, 'RSV-2015'), 'WRONG_STATUS'); // settled
-  await refused('match_invoice', m(FIRST, PR, 199999), 'STALE');
-  await refused('match_invoice', m('ACT-0'), 'NOT_FOUND');
-  await refused('match_invoice', m(FIRST, 'RSV-0'), 'NOT_FOUND');
+  await refused('match_invoice', await parts(id), 'INVALID'); // same company, another G/L source
+  await refused('match_invoice', await parts(FIRST, OVER), 'WRONG_STATUS');
+  await refused('match_invoice', await parts(FIRST, 'RSV-2015'), 'WRONG_STATUS'); // settled
+  await refused('match_invoice', await parts(FIRST, PR, 199999), 'STALE');
+  await refused('match_invoice', await parts('ACT-0'), 'NOT_FOUND');
+  await refused('match_invoice', await parts(FIRST, 'RSV-0'), 'NOT_FOUND');
   await match(FIRST);
-  await refused('match_invoice', m(FIRST), 'WRONG_STATUS'); // twice
+  await refused('match_invoice', await parts(FIRST), 'WRONG_STATUS'); // twice
 });
 
 test('only Accounting handles invoices', async () => {
   await match(FIRST);
   for (const p_actor of ['owner', 'viewer', 'approver', 'manager-it']) {
     await refused('receive_invoice', sent({ p_actor }), 'FORBIDDEN');
-    await refused('match_invoice', { p_actor, p_invoice: LAST, p_reservation: PR, p_expected: null }, 'FORBIDDEN');
+    await refused('match_invoice', { ...(await parts(LAST)), p_actor }, 'FORBIDDEN');
     await refused('unmatch_invoice', { p_actor, p_invoice: FIRST, p_reason: 'x' }, 'FORBIDDEN');
   }
 });
@@ -161,7 +159,7 @@ test('undo on an open request reserves the amount again', async () => {
   await match(FIRST);
   await undo(FIRST);
   expect([await resv(), await t.bal(CLOUD, 2026)]).toEqual(before);
-  expect(await invoice(FIRST)).not.toHaveProperty('r');
+  expect(await invoice(FIRST)).not.toHaveProperty('m');
   expect((await t.snap()).ledger.at(-1)).toMatchObject({
     t: 'CONSUME',
     amt: -100000,
@@ -208,7 +206,7 @@ test('CLOSING takes matches and undo, CLOSED does not', async () => {
   await undo(FIRST);
   await match(FIRST);
   await year('CLOSED');
-  await refused('match_invoice', { p_invoice: LAST, p_reservation: PR, p_expected: null }, 'YEAR_NOT_OPEN');
+  await refused('match_invoice', await parts(LAST), 'YEAR_NOT_OPEN');
   await refused('unmatch_invoice', { p_invoice: FIRST, p_reason: 'x' }, 'YEAR_NOT_OPEN');
 });
 
@@ -272,4 +270,23 @@ test('a request without an invoice is still released', async () => {
     released: 200000,
     status: 'RELEASED',
   });
+});
+
+test('one invoice can use several reservations, all or nothing', async () => {
+  const other = 'RSV-2136'; // 150,000 held, Company A, D365BC
+  const both = (a, b) => ({ p_invoice: FIRST, p_parts: [{ r: PR, amt: a, held: 200000 }, { r: other, amt: b, held: 150000 }] }); // prettier-ignore
+  await refused('match_invoice', both(60000, 30000), 'INVALID'); // less than the invoice
+  await refused('match_invoice', both(60000, 50000), 'INVALID'); // more
+  await refused('match_invoice', both(100000, 0), 'INVALID');
+  await refused('match_invoice', { p_invoice: FIRST, p_parts: [] }, 'INVALID');
+  await refused('match_invoice', { p_invoice: FIRST, p_parts: [{ r: PR, amt: 50000 }, { r: PR, amt: 50000 }] }, 'INVALID'); // prettier-ignore
+  const before = [await resv(), await resv(other)];
+  await t.rpc('match_invoice', { ...acc, ...both(60000, 40000) });
+  expect([await resv(), await resv(other)]).toMatchObject([
+    { held: 140000, act: 60000 },
+    { held: 110000, act: 40000 },
+  ]);
+  expect((await invoice(FIRST)).m).toEqual([{ r: PR, amt: 60000 }, { r: other, amt: 40000 }]); // prettier-ignore
+  await undo(FIRST);
+  expect([await resv(), await resv(other)]).toEqual(before);
 });

@@ -18,14 +18,15 @@ change the server sends back a new snapshot. Behaviour comes from `renderVals()`
 | `supabase/migrations/0008_usage_source.sql` | Usage from other systems: document type, notes and changing a reserved amount |
 | `supabase/migrations/0009_project_requests.sql` | Project requests, and the plan, adjustment and transfers they create |
 | `supabase/migrations/0010_erp_invoices.sql` | ERP invoices: several actual amounts for one reservation |
+| `supabase/migrations/0011_procure_app.sql` | procureApp: purchase requests, orders and receipts, the `procurement` role, and one invoice for several reservations |
 | `tests/db/helper.js` | `freshDb()`: in-memory Postgres with all migrations. Run with `bun run test`. |
 
 ## Rules for every function
 
 - `language plpgsql security definer set search_path = public, pg_temp`, returns `jsonb`.
 - Then `revoke all on function … from public, anon, authenticated` and `grant execute … to service_role`. `foundation.test.js` checks this.
-- First parameter `p_actor text`: `accounting`, `manager-mkt`, `manager-it`, `owner`, `approver` or `viewer`. Start with `require_role(p_actor, …)`; use the returned `name` as the person in the ledger and decisions. Managers are limited to `actor_scopes`.
-- Lock in this order: `lock_year()`, `lock_budgets()`, the document row (`for update`). Check status and balances only after locking.
+- First parameter `p_actor text`: `accounting`, `manager-mkt`, `manager-it`, `owner`, `approver`, `viewer`, `procurement` or `procure-app` (role `provider`, used only inside the database by the Process functions). Start with `require_role(p_actor, …)`; use the returned `name` as the person in the ledger and decisions. Managers are limited to `actor_scopes`.
+- Lock in this order: `lock_year()`, `lock_budgets()`, the document row (`for update`). The Process functions lock purchase request lines (by ID), then the request or order, then what the Budget Service locks. Check status and balances only after locking.
 - Money moves only through `add_entry()`. Amounts must be positive unless stated, with at most 2 decimals.
 - Business errors use `fail(code, message)`. The message is English and shown to the user.
 - Dates use `now()`.
@@ -36,7 +37,7 @@ Error codes: `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `NAME_TAKEN`, `LOCKED` (field 
 
 | Function | Returns |
 |---|---|
-| `get_snapshot()` | `{budgets, ledger, resv, invs, transfers, splits, projects, plans, adjs, adefs, years}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
+| `get_snapshot()` | `{budgets, ledger, resv, invs, transfers, splits, projects, plans, adjs, adefs, years, prs, pos, grs}`: same shape as the old `seed()`; see `tests/db/fixtures/seed.json`. `done` is not included: it stays in browser state. |
 | `reset_sample_data()` | `{}`. No actor. Waits for running changes; `require_role` holds the shared side of that lock. |
 
 Owners are `[{t: 'person'|'department'|'company', n}]`, attributes `[{k, v}]`, a G/L account is `Company A|D365BC:10100`, a department is `MKT, Company A`.
@@ -52,9 +53,9 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 | `split_pool(p_actor, p_budget, p_year int, p_lines jsonb, p_note)` | accounting | `{id, total, budgets}` |
 | `set_budget_amount(p_actor, p_budget, p_year int, p_amount numeric, p_expected numeric, p_reason text)` | accounting | `{type, diff}` |
 | `set_budget_end(p_actor, p_budget, p_last int)`; null = continues | accounting | `{}` |
-| `reserve_budget(p_actor, p_requester, p_budget, p_year int, p_amount numeric, p_source_system, p_source_ref, p_type, p_note)` | accounting, owner | `{id, held, over, status, duplicate}` |
-| `update_reservation(p_actor, p_reservation, p_amount numeric, p_provider, p_note)` | accounting, owner | `{id, held, over}` |
-| `release_reservation(p_actor, p_reservation, p_provider, p_note)` | accounting, owner | `{id, released, status}` |
+| `reserve_budget(p_actor, p_requester, p_budget, p_year int, p_amount numeric, p_source_system, p_source_ref, p_type, p_note)` | accounting, owner, provider | `{id, held, over, status, duplicate}` |
+| `update_reservation(p_actor, p_reservation, p_amount numeric, p_provider, p_note)` | accounting, owner, provider | `{id, held, over}` |
+| `release_reservation(p_actor, p_reservation, p_provider, p_note)` | accounting, owner, provider | `{id, released, status}` |
 | `approve_over_budget(p_actor, p_reservation, p_note, p_expected numeric, p_expected_amount numeric)` | approver | `{id}` |
 | `request_transfer_for(p_actor, p_reservation)` | approver | `{id}` |
 | `reject_over_budget(p_actor, p_reservation, p_note)` | approver | `{id}` |
@@ -75,24 +76,58 @@ A pool has `type: 'POOL'` and no `gl`. A standard budget has `gl` and no `type`.
 - `update_reservation`: `p_amount` is the new total, not a difference. Only `HELD` and `PENDING_APPROVAL`. More holds what is available and sends the rest for approval, in an `OPEN` year only and while the requester is still an owner. Less first reduces what waits for approval, then releases; also in `CLOSING`. Budget, year and requester never change. The total cannot go below what invoices used (`INVALID`).
 - `approve_over_budget`: `p_expected` is the waiting amount and `p_expected_amount` the total the approver saw; `STALE` if either changed.
 - `release_reservation`: returns what is still held. Without an invoice the status becomes `RELEASED`. After an invoice this is how the provider closes the request: `SETTLED`, and `amount` drops what still waited for approval. `reject_over_budget` ends a request the same way. Allowed in every year status, as in the POC (open question).
+- A reservation made by the role `provider` is `managed` (`mgd` in the snapshot): only that role updates or releases it (`FORBIDDEN` for people). The Approver still decides what is over budget.
 - Approving needs an `OPEN` year. Rejecting works in any year.
 - Reject notes are required.
 
-## Invoice functions (0010)
+## Invoice functions (0010, matching changed in 0011)
 
 | Function | Role | Returns |
 |---|---|---|
 | `receive_invoice(p_actor, p_provider, p_company, p_external_id, p_number, p_vendor, p_date date, p_amount numeric, p_reference)` | accounting | `{id, duplicate}` |
-| `match_invoice(p_actor, p_invoice, p_reservation, p_expected numeric)` | accounting | `{id, reservation, used, held}` |
-| `unmatch_invoice(p_actor, p_invoice, p_reason)` | accounting | `{id, reservation, held}` |
+| `match_invoice(p_actor, p_invoice, p_parts jsonb)` | accounting | `{id, parts: [{r, used, held}]}` |
+| `unmatch_invoice(p_actor, p_invoice, p_reason)` | accounting | `{id, reservations}` |
 
 - In a reservation `amount` is the request, `actual` what invoices used so far and `held` what is still reserved. While it is open, `amount = held + over + actual`. A finished one has `held = 0`.
 - Amounts include VAT, before withholding tax. The database cannot check that.
 - `receive_invoice` stands for the ERP adapter and moves no money. Provider, company and external ID together are unique: the same invoice again returns the first with `duplicate: true`, with other details it is refused (`CONFLICT`).
-- `match_invoice`: the reservation must be `HELD`, its year `OPEN` or `CLOSING`, and its budget in the company and G/L source of the invoice. `p_expected` is the held amount on the screen (`STALE` if it changed). More than the held amount is refused (`INVALID`, open question). It writes one `CONSUME` by the provider and never ends the reservation: only the provider knows if more invoices come.
-- `unmatch_invoice`: writes a negative `CONSUME` by the person. A `SETTLED` reservation opens again and first reserves what it returned (`INSUFFICIENT` if that is in use). The year must be `OPEN` or `CLOSING`.
-- Snapshot `invs`: `{id, co, sys, ext, no, vendor, on, amt, ref?, r?, by?, at?}`; `r` is the matched reservation, `by` and `at` who matched it and when.
-- `get_snapshot()` and `reset_sample_data()` wrap `get_snapshot_0009()` and `reset_sample_data_0009()`.
+- `match_invoice`: `p_parts` is `[{r, amt, held}]`, one per reservation. The parts must add up to the invoice (`INVALID`), and all succeed or none do. Each reservation must be `HELD`, its year `OPEN` or `CLOSING`, and its budget in the company and G/L source of the invoice. `held` is the held amount on the screen (`STALE` if it changed). More than the held amount is refused (`INVALID`, open question). It writes one `CONSUME` per part by the provider and never ends a reservation: only the provider knows if more invoices come.
+- `unmatch_invoice`: undoes every part. Writes a negative `CONSUME` by the person for each. A `SETTLED` reservation opens again and first reserves what it returned (`INSUFFICIENT` if that is in use). The year must be `OPEN` or `CLOSING`.
+- Snapshot `invs`: `{id, co, sys, ext, no, vendor, on, amt, ref?, m?, by?, at?}`; `m` is `[{r, amt}]`, the matched reservations, `by` and `at` who matched it and when.
+- `get_snapshot()` and `reset_sample_data()` in 0011 wrap `get_snapshot_0009()` and `reset_sample_data_0009()`.
+
+## Process functions (0011)
+
+Process becomes a separate app later. Its tables (`purchase_*`, `goods_*`) have no foreign key to the budget tables, and it uses the Budget Service only through `reserve_budget`, `release_reservation`, `set_reservation_ref` and `reservation_state`, as the actor `procure-app`. It also reads the names of budgets, companies and people.
+
+| Function | Role | Returns |
+|---|---|---|
+| `submit_purchase_request(p_actor, p_title, p_vendor, p_year int, p_needed date, p_note, p_lines jsonb)` | owner | `{id, over}` |
+| `approve_purchase_request(p_actor, p_request, p_note)` | manager | `{id}` |
+| `reject_purchase_request(p_actor, p_request, p_note)`; note required | manager | `{id, returned}` |
+| `drop_purchase_line(p_actor, p_line, p_note)`; note required | procurement | `{id, dropped, returned}` |
+| `issue_purchase_order(p_actor, p_lines jsonb)` | procurement | `{id}` |
+| `send_purchase_order(p_actor, p_order)` | procurement | `{id}` |
+| `cancel_purchase_order(p_actor, p_order, p_note)`; note required | procurement | `{id}` |
+| `receive_goods(p_actor, p_order, p_lines jsonb, p_note)` | owner, procurement | `{id, full}` |
+| `close_purchase_order(p_actor, p_order, p_note)` | procurement | `{id, returned}` |
+
+- `submit_purchase_request`: `p_lines` is `[{item, qty, price, b}]`, 1 to 50. Quantity is a whole number, price is for one with VAT. Each line is one reservation with the line ID (`PR-0403-1`) as provider ID. If one line cannot be reserved, nothing is. What is over budget waits for the Approver as usual.
+- The manager decides requests of the departments in `actor_scopes`, never their own. Rejecting releases every line.
+- `issue_purchase_order`: `p_lines` is `[{l, qty, price}]`; `l` is a request line. The request is `APPROVED`, the reservation `HELD`, and vendor, company and G/L source are the same on every line. Quantity and price stay within the request. The reservation does not change; `set_reservation_ref` stores the PO number and amount on it.
+- `receive_goods`: `p_lines` is `[{l, qty}]`; `l` is an order line. The order is `SENT`. An owner receives only what they requested.
+- `close_purchase_order`: needs a note unless everything is received and the invoices cover it. Invoices are known per request line, so with a line on several orders their received amounts count together. What was not received does not go back to To order.
+- `cancel_purchase_order`: only without a receipt. The quantity can be ordered again.
+- `drop_purchase_line` cancels what is not ordered yet. With nothing left it returns the budget of a line that an undone match opened again.
+- A line returns its budget (`release_reservation`) when nothing is left to order and no order with it is `ISSUED` or `SENT`.
+- Snapshot, newest first:
+
+```text
+prs  {id, y, co, dept, by, title, vendor, need?, note?, st, at, dBy?, dAt?, dNote?, lines: [{id, item, qty, price, b, co, src, r, drop?, why?}]}
+pos  {id, vendor, co, src, st, by, at, sAt?, dBy?, dAt?, dNote?, lines: [{id, l, qty, price}]}
+grs  {id, po, by, at, note?, lines: [{l, qty}]}
+resv …, mgd?, refs?: [{ref, amt}]
+```
 
 ## Planning functions (0004)
 

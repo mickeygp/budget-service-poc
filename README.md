@@ -1,6 +1,6 @@
-# Budget Service POC
+# procureApp POC
 
-Clickable prototype of the Budget Service with sample data. The data is stored in Postgres (Supabase), and every business rule runs in the database.
+Clickable prototype of procureApp with sample data: Project, Process (purchase request, order and goods receipt) and Budget (the Budget Service). The data is stored in Postgres (Supabase), and every business rule runs in the database.
 
 There is no sign-in: **everyone who can open the page can change the data**. Use sample data only. **Reset sample data** at the top of the page restores the original data for everyone.
 
