@@ -280,9 +280,12 @@ bun install
 bun run dev     # http://localhost:3000
 bun run test    # database และ server test ในเครื่อง ไม่ใช้ Docker
 bun run build   # output: .next/
+bun run format  # prettier ทั้ง repo
 ```
 
 Next.js (App Router) + React ใช้ bun (lockfile คือ `bun.lock`) JavaScript ล้วน ไม่มี state library, TypeScript หรือ lint
+
+Format ด้วย prettier ตาม `.prettierrc.json` pre-commit hook (`.githooks/`) format file ที่ staged ให้ทุก commit เปิดใช้เองตอน `bun install` ส่วน `.md` และ `.sql` ไม่ถูก format
 
 ```text
 Browser ──► Server Action ──► Postgres function ──► tables

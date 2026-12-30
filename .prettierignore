@@ -1,0 +1,11 @@
+.next
+.vercel
+.pglite
+.impeccable
+.superpowers
+bun.lock
+/supabase
+# Prettier pads the tables, which makes every small edit a large diff.
+*.md
+# Written by a script.
+tests/db/fixtures

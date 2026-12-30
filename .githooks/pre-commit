@@ -1,0 +1,4 @@
+#!/bin/sh
+# Formats the staged files. `bun install` turns this hook on (see "prepare" in package.json).
+PATH="$HOME/.bun/bin:$PATH"
+exec bunx --no-install lint-staged
